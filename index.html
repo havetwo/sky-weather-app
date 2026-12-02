@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>天象行者｜可愛全球氣象與天災小幫手</title>
-  <meta name="description" content="輸入全球任意城市中文名，即時查詢未來 7 天天氣、日出日落、空氣品質 AQI 與四合一天災警報。" />
+  <meta name="description" content="輸入全球任意城市中文名，即時查詢未來 7 天天氣、逐時氣象、日出日落、空氣品質 AQI 與四合一天災警報。" />
   <meta name="theme-color" content="#6ec6ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -782,10 +782,29 @@
     let highest = 'none';
     alerts.forEach(a => { if (rank[a.sev] > rank[highest]) highest = a.sev; });
 
+    const hourlyByDate = {};
+    daily.forEach(day => {
+      const [rh] = day.sunrise.split(':').map(Number);
+      const [sh] = day.sunset.split(':').map(Number);
+      const feelsDiff = d.feels - d.temp;
+      hourlyByDate[day.date] = Array.from({ length: 24 }, (_, hr) => {
+        // Diurnal sine curve: coolest around 05:00, warmest around 14:00
+        const phase = ((hr - 5) / 24) * Math.PI * 2 - Math.PI / 2;
+        const ratio = (Math.sin(phase) + 1) / 2;
+        const temp = Number((day.tempMin + (day.tempMax - day.tempMin) * ratio).toFixed(1));
+        const feels = Number((temp + feelsDiff * (0.6 + 0.4 * ratio)).toFixed(1));
+        const isDayHr = hr >= (rh || 6) && hr < (sh || 18);
+        const hMeta = interpretCode(day.code, isDayHr);
+        const rainProb = Math.max(0, Math.min(100, Math.round(day.rainProb * (0.6 + 0.5 * Math.sin((hr / 24) * Math.PI)))));
+        return { hour: hr, label: String(hr).padStart(2, '0'), temp, feels, rainProb, code: day.code, isDay: isDayHr, desc: hMeta.desc, icon: hMeta.icon };
+      });
+    });
+
     return {
       city,
       current: { temp: d.temp, feels: d.feels, hum: d.hum, uv: d.uv, wind: d.wind, gust: d.gust, dir: d.dir, press: d.press, cloud: d.cloud, desc: curMeta.desc, icon: curMeta.icon, theme: curMeta.theme, isDay: d.isDay, localHM: localHMForTz(city.tz) },
       daily,
+      hourlyByDate,
       airQuality: { usAqi: d.aqi, euAqi: d.euAqi, ...aqiInfo, pm25: d.pm25, pm10: d.pm10, o3: d.o3, no2: d.no2, so2: d.so2, co: d.co },
       disasters: { hasActive: alerts.length > 0, highest, eqRadius: state.eqRadius, globalRadius: globalR, alerts }
     };
@@ -806,7 +825,7 @@
     const startDate = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
 
     try {
-      const wxUrl = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&timezone=auto&forecast_days=7&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,daylight_duration,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max`;
+      const wxUrl = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&timezone=auto&forecast_days=7&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,daylight_duration,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max`;
       const aqiUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${city.lat}&longitude=${city.lon}&timezone=auto&current=us_aqi,european_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide`;
       const usgsUrl = `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=${city.lat}&longitude=${city.lon}&maxradiuskm=${state.eqRadius}&minmagnitude=3.5&starttime=${startDate}&orderby=time&limit=8`;
 
@@ -852,6 +871,29 @@
           daylightStr: `${Math.floor(mins / 60)} 小時 ${mins % 60} 分`,
         };
       });
+
+      const hourlyByDate = {};
+      if (wx.hourly && Array.isArray(wx.hourly.time)) {
+        wx.hourly.time.forEach((iso, idx) => {
+          const dateKey = iso.slice(0, 10);
+          const hr = Number(iso.slice(11, 13));
+          const isDayHr = wx.hourly.is_day?.[idx] === 1;
+          const code = wx.hourly.weather_code?.[idx] ?? 0;
+          const hMeta = interpretCode(code, isDayHr);
+          if (!hourlyByDate[dateKey]) hourlyByDate[dateKey] = [];
+          hourlyByDate[dateKey].push({
+            hour: hr,
+            label: String(hr).padStart(2, '0'),
+            temp: wx.hourly.temperature_2m?.[idx] ?? 0,
+            feels: wx.hourly.apparent_temperature?.[idx] ?? (wx.hourly.temperature_2m?.[idx] ?? 0),
+            rainProb: wx.hourly.precipitation_probability?.[idx] ?? 0,
+            code,
+            isDay: isDayHr,
+            desc: hMeta.desc,
+            icon: hMeta.icon
+          });
+        });
+      }
 
       const usAqi = aqiData?.current?.us_aqi ?? 35;
       const aqiInfo = classifyAqi(usAqi);
@@ -916,6 +958,7 @@
           theme: curMeta.theme, isDay, localHM: (wx.current.time || '').slice(11, 16)
         },
         daily,
+        hourlyByDate,
         airQuality: {
           usAqi, euAqi: aqiData?.current?.european_aqi ?? null, ...aqiInfo,
           pm25: aqiData?.current?.pm2_5 ?? null, pm10: aqiData?.current?.pm10 ?? null,
@@ -1079,10 +1122,128 @@
       </svg>`;
   }
 
+  function buildHourlyChartHtml(day, hours, isDark) {
+    if (!hours || !hours.length) return '';
+    const w = 1040, h = 258, padL = 44, padR = 26, padT = 34, padB = 64;
+    const plotW = w - padL - padR, plotH = h - padT - padB;
+    const allTemps = hours.flatMap(x => [cToUnit(x.temp), cToUnit(x.feels)]);
+    const rawMin = Math.min(...allTemps);
+    const rawMax = Math.max(...allTemps);
+    const yMin = Math.floor((rawMin - 3) / 5) * 5;
+    const yMax = Math.ceil((rawMax + 3) / 5) * 5;
+    const ySpan = Math.max(yMax - yMin, 5);
+
+    const colW = plotW / Math.max(hours.length - 1, 1);
+    const xFor = i => padL + i * colW;
+    const yFor = val => padT + plotH - ((val - yMin) / ySpan) * plotH;
+
+    const tempPts = hours.map((hr, i) => ({ x: xFor(i), y: yFor(cToUnit(hr.temp)) }));
+    const feelsPts = hours.map((hr, i) => ({ x: xFor(i), y: yFor(cToUnit(hr.feels)) }));
+
+    const smooth = pts => {
+      if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+      let s = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const cx = ((pts[i].x + pts[i + 1].x) / 2).toFixed(1);
+        s += ` C ${cx} ${pts[i].y.toFixed(1)}, ${cx} ${pts[i + 1].y.toFixed(1)}, ${pts[i + 1].x.toFixed(1)} ${pts[i + 1].y.toFixed(1)}`;
+      }
+      return s;
+    };
+
+    const gridColor = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(148,163,184,0.22)';
+    const axisColor = isDark ? 'rgba(255,255,255,0.68)' : '#64748B';
+    const tempLineColor = isDark ? '#CBD5E1' : '#94A3B8';
+    const feelsLineColor = '#FF9A8B';
+    const inkMain = isDark ? '#F8FAFC' : '#334155';
+    const hourColor = isDark ? '#FDBA74' : '#B45309';
+
+    // Horizontal Y-axis gridlines every 5 degrees
+    let yGrid = '';
+    for (let v = yMin; v <= yMax; v += 5) {
+      const y = yFor(v).toFixed(1);
+      yGrid += `
+        <line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="${gridColor}" stroke-width="1"/>
+        <text x="${padL - 8}" y="${(Number(y) + 4).toFixed(1)}" text-anchor="end" fill="${axisColor}" font-size="12" class="tabular-nums">${v}°</text>`;
+    }
+
+    // Subtle night shading bands
+    let nightBands = '';
+    hours.forEach((hr, i) => {
+      if (!hr.isDay) {
+        const bx = Math.max(padL, xFor(i) - colW / 2);
+        const bw = Math.min(w - padR, xFor(i) + colW / 2) - bx;
+        nightBands += `<rect x="${bx.toFixed(1)}" y="${padT}" width="${bw.toFixed(1)}" height="${plotH}" fill="${isDark ? 'rgba(15,23,42,0.28)' : 'rgba(148,163,184,0.12)'}"/>`;
+      }
+    });
+
+    // Data points, temperature labels, weather icons (every 3h), X-axis hour labels, and hit areas
+    const pointsHtml = hours.map((hr, i) => {
+      const tp = tempPts[i], fp = feelsPts[i];
+      const tVal = Math.round(cToUnit(hr.temp));
+      const fVal = Math.round(cToUnit(hr.feels));
+      const sameVal = tVal === fVal;
+      const feelsAbove = fp.y <= tp.y;
+
+      const fLabelY = feelsAbove ? fp.y - 10 : fp.y + 16;
+      const tLabelY = feelsAbove ? tp.y + 16 : tp.y - 10;
+
+      const iconMark = (i % 3 === 0)
+        ? `<g transform="translate(${(tp.x - 13).toFixed(1)}, ${(padT + plotH - 28).toFixed(1)})">${kawaiiWeatherSvg(hr.icon, 26)}</g>`
+        : '';
+
+      const rainTag = hr.rainProb >= 20
+        ? `<text x="${tp.x.toFixed(1)}" y="${h - 8}" text-anchor="middle" fill="${isDark ? '#7DD3FC' : '#0284C7'}" font-size="11" font-weight="600" class="tabular-nums">${Math.round(hr.rainProb)}%</text>`
+        : '';
+
+      return `
+        <g class="hourly-hit-col cursor-pointer" data-hidx="${i}">
+          <rect x="${(tp.x - colW / 2).toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH + padB - 10}" fill="transparent"/>
+          <line class="hourly-guide hidden" data-guide="${i}" x1="${tp.x.toFixed(1)}" y1="${padT}" x2="${tp.x.toFixed(1)}" y2="${padT + plotH}" stroke="${feelsLineColor}" stroke-width="1.5" stroke-dasharray="3 3"/>
+          <circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="4" fill="${tempLineColor}" stroke="#FFF" stroke-width="1.5"/>
+          <polygon points="${fp.x.toFixed(1)},${(fp.y - 5).toFixed(1)} ${(fp.x + 5).toFixed(1)},${fp.y.toFixed(1)} ${fp.x.toFixed(1)},${(fp.y + 5).toFixed(1)} ${(fp.x - 5).toFixed(1)},${fp.y.toFixed(1)}" fill="${feelsLineColor}" stroke="#FFF" stroke-width="1.2"/>
+          <text x="${fp.x.toFixed(1)}" y="${fLabelY.toFixed(1)}" text-anchor="middle" fill="${inkMain}" font-size="12" font-weight="700" class="tabular-nums">${fVal}</text>
+          ${sameVal ? '' : `<text x="${tp.x.toFixed(1)}" y="${tLabelY.toFixed(1)}" text-anchor="middle" fill="${axisColor}" font-size="12" font-weight="700" class="tabular-nums">${tVal}</text>`}
+          ${iconMark}
+          <text x="${tp.x.toFixed(1)}" y="${h - 24}" text-anchor="middle" fill="${hourColor}" font-size="12.5" font-weight="700" class="tabular-nums">${hr.label}</text>
+          ${rainTag}
+        </g>`;
+    }).join('');
+
+    const defaultIdx = Math.min(12, hours.length - 1);
+    const def = hours[defaultIdx];
+    const unitLbl = `°${state.unit}`;
+
+    return `
+      <div class="mt-2 pt-3 divider-t">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-extrabold">🕒 ${day.shortDate}（${day.weekday}）各時段氣象</span>
+            <span id="hourlyTooltipBox" class="text-xs px-3 py-1 rounded-full cute-pill font-semibold tabular-nums">
+              ${def.label}:00 · 天氣：${def.desc} · 溫度：${Math.round(cToUnit(def.temp))}${unitLbl} · 體感：${Math.round(cToUnit(def.feels))}${unitLbl} · 降雨：${Math.round(def.rainProb)}%
+            </span>
+          </div>
+          <div class="flex items-center gap-3 text-xs ink-sub">
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${tempLineColor}"></span>溫度</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rotate-45 inline-block" style="background:${feelsLineColor}"></span>體感溫度</span>
+            <span>點擊或滑過時段查看詳情</span>
+          </div>
+        </div>
+        <div class="w-full overflow-x-auto pb-1">
+          <svg viewBox="0 0 ${w} ${h}" class="w-full min-w-[780px] h-auto block" role="img" aria-label="${day.shortDate} 24 小時逐時溫度與體感溫度圖表">
+            ${nightBands}
+            ${yGrid}
+            <path d="${smooth(tempPts)}" fill="none" stroke="${tempLineColor}" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="${smooth(feelsPts)}" fill="none" stroke="${feelsLineColor}" stroke-width="3" stroke-linecap="round"/>
+            ${pointsHtml}
+          </svg>
+        </div>
+      </div>`;
+  }
+
   function renderMain() {
     const p = state.weatherPayload;
     if (!p) return;
-    const { city, current, daily, airQuality, disasters } = p;
+    const { city, current, daily, hourlyByDate, airQuality, disasters } = p;
     const today = daily[0];
     const isFav = state.favorites.some(f => f.id === city.id);
     const isDark = document.body.classList.contains('mood-dark');
@@ -1199,7 +1360,7 @@
         <div class="flex flex-wrap items-end justify-between gap-2 mb-3">
           <div>
             <h2 class="text-base sm:text-lg font-extrabold">📅 未來 7 天天氣預報與氣溫曲線</h2>
-            <p class="text-xs ink-sub mt-0.5">點選任一天可展開降水量、陣風、UV 與日照小細節</p>
+            <p class="text-xs ink-sub mt-0.5">點選任一天可展開該日 24 小時逐時溫度／體感曲線與詳細指標</p>
           </div>
           <div class="flex items-center gap-3 text-xs ink-sub">
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#FF9E80]"></span>最高溫</span>
@@ -1217,6 +1378,7 @@
             const leftPct = ((day.tempMin - wkMin) / wkSpan) * 100;
             const widthPct = Math.max(((day.tempMax - day.tempMin) / wkSpan) * 100, 8);
             const open = state.expandedDay === day.date;
+            const dayHours = hourlyByDate?.[day.date] || [];
             return `
               <div class="rounded-2xl transition ${open ? 'cute-sub' : 'hover:bg-white/20'}">
                 <button type="button" data-day="${day.date}" class="day-toggle-btn w-full grid grid-cols-[58px_1fr_54px_106px_18px] md:grid-cols-[76px_1.1fr_68px_138px_1.3fr_20px] items-center gap-2.5 px-3 py-2.5 text-left">
@@ -1243,11 +1405,14 @@
                   <span class="text-xs ink-muted text-center">${open ? '▲' : '▼'}</span>
                 </button>
                 ${open ? `
-                  <div class="px-3 pb-3 pt-1 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs tabular-nums">
-                    <div class="cute-sub p-2.5"><div class="ink-muted">累積降水量</div><div class="mt-0.5 text-sm font-bold">${day.rainSum.toFixed(1)} mm</div></div>
-                    <div class="cute-sub p-2.5"><div class="ink-muted">最大風速 / 陣風</div><div class="mt-0.5 text-sm font-bold">${Math.round(day.windMax)} / ${Math.round(day.gustMax)} km/h</div></div>
-                    <div class="cute-sub p-2.5"><div class="ink-muted">紫外線最高值</div><div class="mt-0.5 text-sm font-bold">UV ${day.uvMax.toFixed(1)}</div></div>
-                    <div class="cute-sub p-2.5"><div class="ink-muted">日照時長（${day.sunrise}–${day.sunset}）</div><div class="mt-0.5 text-sm font-bold">${day.daylightStr}</div></div>
+                  <div class="px-3 pb-3.5 pt-1">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs tabular-nums">
+                      <div class="cute-sub p-2.5"><div class="ink-muted">累積降水量</div><div class="mt-0.5 text-sm font-bold">${day.rainSum.toFixed(1)} mm</div></div>
+                      <div class="cute-sub p-2.5"><div class="ink-muted">最大風速 / 陣風</div><div class="mt-0.5 text-sm font-bold">${Math.round(day.windMax)} / ${Math.round(day.gustMax)} km/h</div></div>
+                      <div class="cute-sub p-2.5"><div class="ink-muted">紫外線最高值</div><div class="mt-0.5 text-sm font-bold">UV ${day.uvMax.toFixed(1)}</div></div>
+                      <div class="cute-sub p-2.5"><div class="ink-muted">日照時長（${day.sunrise}–${day.sunset}）</div><div class="mt-0.5 text-sm font-bold">${day.daylightStr}</div></div>
+                    </div>
+                    ${buildHourlyChartHtml(day, dayHours, isDark)}
                   </div>
                 ` : ''}
               </div>`;
@@ -1321,6 +1486,26 @@
     document.querySelectorAll('.day-toggle-btn').forEach(btn => {
       btn.addEventListener('click', () => { state.expandedDay = state.expandedDay === btn.dataset.day ? null : btn.dataset.day; renderMain(); });
     });
+
+    // Interactive hover / tap tooltip for expanded 24-hour chart
+    if (state.expandedDay && hourlyByDate?.[state.expandedDay]) {
+      const dayHours = hourlyByDate[state.expandedDay];
+      const tooltipEl = document.getElementById('hourlyTooltipBox');
+      const unitLbl = `°${state.unit}`;
+      const activateHour = idx => {
+        const hr = dayHours[idx];
+        if (!hr || !tooltipEl) return;
+        tooltipEl.textContent = `${hr.label}:00 · 天氣：${hr.desc} · 溫度：${Math.round(cToUnit(hr.temp))}${unitLbl} · 體感：${Math.round(cToUnit(hr.feels))}${unitLbl} · 降雨：${Math.round(hr.rainProb)}%`;
+        document.querySelectorAll('.hourly-guide').forEach(g => {
+          g.classList.toggle('hidden', Number(g.dataset.guide) !== idx);
+        });
+      };
+      document.querySelectorAll('.hourly-hit-col').forEach(col => {
+        const idx = Number(col.dataset.hidx);
+        col.addEventListener('mouseenter', () => activateHour(idx));
+        col.addEventListener('click', () => activateHour(idx));
+      });
+    }
   }
 
   function renderAll() {
