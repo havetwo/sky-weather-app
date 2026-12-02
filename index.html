@@ -1,0 +1,1579 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>天象行者｜可愛全球氣象與天災小幫手</title>
+  <meta name="description" content="輸入全球任意城市中文名，即時查詢未來 7 天天氣、日出日落、空氣品質 AQI 與四合一天災警報。" />
+  <meta name="theme-color" content="#6ec6ff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="天象小精靈" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⛅</text></svg>" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-family: 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', 'Hiragino Maru Gothic ProN', 'Quicksand', rounded, -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    /* ---------- Cute Dynamic Weather Sky Themes ---------- */
+    .sky-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      transition: background 900ms cubic-bezier(0.22, 1, 0.36, 1);
+      overflow: hidden;
+    }
+    .theme-clear-day {
+      background: linear-gradient(180deg, #6ec6ff 0%, #9be0ff 48%, #fff3d6 100%);
+    }
+    .theme-partly-cloudy-day {
+      background: linear-gradient(180deg, #7bb8e8 0%, #a9d6f5 52%, #eef6ff 100%);
+    }
+    .theme-clear-night {
+      background: linear-gradient(180deg, #1b2852 0%, #2b3f78 52%, #445a99 100%);
+    }
+    .theme-partly-cloudy-night {
+      background: linear-gradient(180deg, #223059 0%, #344878 55%, #4d6291 100%);
+    }
+    .theme-cloudy {
+      background: linear-gradient(180deg, #8fa9c2 0%, #b3c7db 54%, #dde8f2 100%);
+    }
+    .theme-fog {
+      background: linear-gradient(180deg, #a6bac9 0%, #c6d6e2 55%, #e8eff5 100%);
+    }
+    .theme-rain {
+      background: linear-gradient(180deg, #4b6b8f 0%, #6888ab 52%, #92aec9 100%);
+    }
+    .theme-snow {
+      background: linear-gradient(180deg, #7ea7cc 0%, #b1cfe8 52%, #eaf4fc 100%);
+    }
+    .theme-storm {
+      background: linear-gradient(180deg, #273552 0%, #3b4d70 52%, #55688a 100%);
+    }
+
+    #weatherCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    /* Soft hills silhouette at bottom for storybook vibe */
+    .cute-hills {
+      position: absolute;
+      left: -5%;
+      right: -5%;
+      bottom: -18px;
+      height: 140px;
+      pointer-events: none;
+      opacity: 0.35;
+    }
+
+    /* ---------- Theme-Adaptive Cute Cards (Day vs Night/Storm) ---------- */
+    body.mood-light {
+      --card-bg: rgba(255, 253, 249, 0.82);
+      --card-sub: rgba(255, 255, 255, 0.72);
+      --card-border: rgba(255, 255, 255, 0.92);
+      --card-shadow: 0 14px 34px rgba(72, 108, 152, 0.16), 0 2px 6px rgba(72, 108, 152, 0.08);
+      --ink-main: #2d3a54;
+      --ink-sub: #596987;
+      --ink-muted: #7a8aa6;
+      --pill-bg: rgba(255, 255, 255, 0.78);
+      --pill-active-bg: #ff8fb1;
+      --pill-active-ink: #ffffff;
+      --pill-border: rgba(255, 255, 255, 0.95);
+      --divider: rgba(120, 145, 180, 0.18);
+      --dropdown-bg: rgba(255, 253, 250, 0.97);
+    }
+    body.mood-dark {
+      --card-bg: rgba(31, 45, 82, 0.72);
+      --card-sub: rgba(22, 33, 64, 0.58);
+      --card-border: rgba(255, 255, 255, 0.22);
+      --card-shadow: 0 16px 38px rgba(10, 16, 36, 0.32);
+      --ink-main: #f8fbff;
+      --ink-sub: rgba(232, 241, 255, 0.84);
+      --ink-muted: rgba(204, 219, 245, 0.68);
+      --pill-bg: rgba(31, 45, 82, 0.62);
+      --pill-active-bg: #ff94b8;
+      --pill-active-ink: #ffffff;
+      --pill-border: rgba(255, 255, 255, 0.22);
+      --divider: rgba(255, 255, 255, 0.15);
+      --dropdown-bg: rgba(24, 36, 68, 0.96);
+    }
+
+    body { color: var(--ink-main); }
+
+    .cute-card {
+      background: var(--card-bg);
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      border: 2px solid var(--card-border);
+      border-radius: 28px;
+      box-shadow: var(--card-shadow);
+      transition: transform 220ms ease, box-shadow 220ms ease;
+    }
+    .cute-sub {
+      background: var(--card-sub);
+      border: 1.5px solid var(--divider);
+      border-radius: 18px;
+    }
+    .cute-pill {
+      background: var(--pill-bg);
+      border: 1.5px solid var(--pill-border);
+      color: var(--ink-main);
+      border-radius: 999px;
+      transition: transform 160ms ease, background 160ms ease, color 160ms ease;
+    }
+    .cute-pill:hover { transform: translateY(-1.5px); }
+    .cute-pill.is-active {
+      background: var(--pill-active-bg);
+      border-color: var(--pill-active-bg);
+      color: var(--pill-active-ink);
+      font-weight: 700;
+      box-shadow: 0 6px 16px rgba(255, 143, 177, 0.35);
+    }
+    .dropdown-panel {
+      background: var(--dropdown-bg);
+      backdrop-filter: blur(22px);
+      border: 2px solid var(--card-border);
+      box-shadow: 0 18px 40px rgba(25, 42, 74, 0.25);
+    }
+    .aqi-bar {
+      background: linear-gradient(90deg, #6ee7b7 0%, #fde047 24%, #fdba74 44%, #fca5a5 66%, #f472b6 86%, #c084fc 100%);
+    }
+    .range-bar-fill {
+      background: linear-gradient(90deg, #7dd3fc 0%, #ffb4a2 100%);
+    }
+    .ink-sub { color: var(--ink-sub); }
+    .ink-muted { color: var(--ink-muted); }
+    .divider-t { border-top: 1.5px dashed var(--divider); }
+    .divider-b { border-bottom: 1.5px dashed var(--divider); }
+
+    @keyframes floatBob {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-5px); }
+    }
+    .bob-icon { animation: floatBob 3.6s ease-in-out infinite; }
+    select option { background: #fff9f5; color: #2d3a54; }
+    body.mood-dark select option { background: #1e2c52; color: #f8fbff; }
+  </style>
+</head>
+<body class="antialiased mood-light">
+  <div id="skyBackdrop" class="sky-bg theme-clear-day" aria-hidden="true">
+    <canvas id="weatherCanvas"></canvas>
+    <svg class="cute-hills" viewBox="0 0 1440 160" preserveAspectRatio="none">
+      <path d="M0,96 C240,24 440,148 740,86 C1020,28 1240,120 1440,72 L1440,160 L0,160 Z" fill="rgba(255,255,255,0.45)"/>
+      <path d="M0,122 C320,60 580,158 920,104 C1180,62 1340,130 1440,108 L1440,160 L0,160 Z" fill="rgba(255,255,255,0.65)"/>
+    </svg>
+  </div>
+
+  <div class="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-12 space-y-4">
+    <!-- Top Header -->
+    <header class="flex flex-col lg:flex-row lg:items-center gap-3">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-2xl bg-[#ffe082] border-2 border-white shadow-sm flex items-center justify-center shrink-0 text-xl">
+            ☁️
+          </div>
+          <div>
+            <div class="text-base font-extrabold leading-tight tracking-wide">天象小精靈</div>
+            <div class="text-xs ink-sub">全球可愛氣象與天災小幫手</div>
+          </div>
+        </div>
+
+        <!-- Mobile controls -->
+        <div class="flex items-center gap-1.5 lg:hidden">
+          <span id="modeBadgeMobile" class="text-xs px-2.5 py-1 rounded-full cute-pill"></span>
+          <label class="inline-flex items-center h-8 px-2 rounded-full cute-pill text-xs">
+            <select id="radiusSelectMobile" class="bg-transparent outline-none cursor-pointer font-semibold" aria-label="地震偵測半徑">
+              <option value="50">50km</option>
+              <option value="100" selected>100km</option>
+              <option value="200">200km</option>
+              <option value="300">300km</option>
+            </select>
+          </label>
+          <div class="inline-flex p-0.5 rounded-full cute-pill text-xs">
+            <button type="button" data-unit="C" class="unit-toggle-btn px-2.5 py-1 rounded-full font-bold">°C</button>
+            <button type="button" data-unit="F" class="unit-toggle-btn px-2.5 py-1 rounded-full font-bold">°F</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Search Box -->
+      <div class="relative flex-1 min-w-0" id="searchWrapper">
+        <div class="flex items-center gap-2.5 h-11 px-4 rounded-full cute-pill focus-within:ring-4 focus-within:ring-pink-300/40 transition">
+          <span class="text-sm shrink-0">🔍</span>
+          <input
+            id="cityInput"
+            type="text"
+            autocomplete="off"
+            placeholder="輸入全世界城市中文名（如：台北、東京、釜山、倫敦、雪梨、札幌）"
+            class="w-full bg-transparent border-0 outline-none text-sm placeholder:opacity-60"
+          />
+          <button id="clearSearchBtn" type="button" class="hidden w-6 h-6 rounded-full bg-pink-400/20 hover:bg-pink-400/35 flex items-center justify-center text-xs font-bold" aria-label="清除">✕</button>
+        </div>
+        <div id="searchDropdown" class="hidden absolute left-0 right-0 top-[calc(100%+8px)] z-50 dropdown-panel rounded-3xl p-2 max-h-80 overflow-y-auto"></div>
+      </div>
+
+      <!-- Desktop controls -->
+      <div class="hidden lg:flex items-center gap-2 shrink-0">
+        <span id="modeBadgeDesktop" class="text-xs px-3 py-1.5 rounded-full cute-pill"></span>
+        <label class="inline-flex items-center gap-1.5 h-9 px-3 rounded-full cute-pill text-xs" title="調整地震與天災偵測半徑">
+          <span class="ink-sub">半徑</span>
+          <select id="radiusSelect" class="bg-transparent outline-none cursor-pointer font-bold">
+            <option value="50">50 km（市區）</option>
+            <option value="100" selected>100 km（標準）</option>
+            <option value="200">200 km（廣域）</option>
+            <option value="300">300 km（大範圍）</option>
+          </select>
+        </label>
+        <div class="inline-flex p-0.5 rounded-full cute-pill text-xs">
+          <button type="button" data-unit="C" class="unit-toggle-btn px-3 py-1 rounded-full font-bold">°C</button>
+          <button type="button" data-unit="F" class="unit-toggle-btn px-3 py-1 rounded-full font-bold">°F</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Quick Cities Bar -->
+    <nav id="quickCitiesBar" class="flex flex-wrap items-center gap-2 text-xs" aria-label="快速切換城市"></nav>
+
+    <!-- Main Dynamic Content -->
+    <main id="mainContent" class="space-y-4"></main>
+
+    <!-- Footer -->
+    <footer class="pt-3 divider-t flex flex-wrap items-center justify-between gap-2 text-xs ink-sub">
+      <span>資料來源：Open-Meteo（全球氣象與空氣品質）· USGS（即時地震）· NASA EONET（全球自然災害）</span>
+      <span id="footerCoords" class="tabular-nums"></span>
+    </footer>
+  </div>
+
+<script>
+(() => {
+  // ---------------- Animated Cute Weather Canvas Engine ----------------
+  const canvas = document.getElementById('weatherCanvas');
+  const ctx = canvas.getContext('2d');
+  let cw = 0, ch = 0;
+  let currentTheme = 'clear-day';
+  let particles = [];
+  let clouds = [];
+  let splashes = [];
+  let stars = [];
+  let shootingStar = null;
+  let flashAlpha = 0;
+  let tick = 0;
+
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cw = window.innerWidth;
+    ch = window.innerHeight;
+    canvas.width = cw * dpr;
+    canvas.height = ch * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    initSceneForTheme(currentTheme);
+  }
+
+  function makeCloud(randomX = true) {
+    const scale = 0.65 + Math.random() * 0.75;
+    return {
+      x: randomX ? Math.random() * (cw + 240) - 120 : -160,
+      y: 35 + Math.random() * Math.min(ch * 0.42, 260),
+      scale,
+      speed: 0.16 + Math.random() * 0.28,
+      alpha: currentTheme === 'cloudy' || currentTheme === 'rain' || currentTheme === 'storm' ? 0.55 : 0.78
+    };
+  }
+
+  function initSceneForTheme(theme) {
+    currentTheme = theme;
+    particles = [];
+    splashes = [];
+    clouds = [];
+    stars = [];
+    shootingStar = null;
+    flashAlpha = 0;
+
+    const isNight = theme === 'clear-night' || theme === 'partly-cloudy-night';
+    const isRain = theme === 'rain' || theme === 'storm';
+    const isSnow = theme === 'snow';
+    const isFog = theme === 'fog';
+
+    const cloudCount =
+      theme === 'clear-day' ? 4 :
+      theme === 'clear-night' ? 2 :
+      theme === 'cloudy' || isRain || theme === 'storm' ? 8 : 5;
+
+    for (let i = 0; i < cloudCount; i++) clouds.push(makeCloud(true));
+
+    if (isNight) {
+      const starCount = Math.min(75, Math.floor((cw * ch) / 14000));
+      for (let i = 0; i < starCount; i++) {
+        stars.push({
+          x: Math.random() * cw,
+          y: Math.random() * (ch * 0.65),
+          r: 1 + Math.random() * 2.2,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.02 + Math.random() * 0.04
+        });
+      }
+    }
+
+    if (isRain) {
+      const dropCount = theme === 'storm' ? 140 : 95;
+      for (let i = 0; i < dropCount; i++) {
+        particles.push({
+          x: Math.random() * (cw + 120),
+          y: Math.random() * ch,
+          len: 12 + Math.random() * 16,
+          vy: (theme === 'storm' ? 11 : 8) + Math.random() * 5,
+          vx: theme === 'storm' ? -3.2 : -1.8,
+          w: 1.6 + Math.random() * 1.4,
+          alpha: 0.35 + Math.random() * 0.45
+        });
+      }
+    }
+
+    if (isSnow) {
+      const flakeCount = 85;
+      for (let i = 0; i < flakeCount; i++) {
+        particles.push({
+          x: Math.random() * cw,
+          y: Math.random() * ch,
+          r: 2.2 + Math.random() * 4.2,
+          vy: 0.7 + Math.random() * 1.4,
+          swayAmp: 0.4 + Math.random() * 0.9,
+          phase: Math.random() * Math.PI * 2,
+          alpha: 0.55 + Math.random() * 0.4
+        });
+      }
+    }
+
+    if (isFog) {
+      for (let i = 0; i < 6; i++) {
+        particles.push({
+          x: Math.random() * cw,
+          y: 80 + i * (ch / 6),
+          rx: 220 + Math.random() * 180,
+          ry: 45 + Math.random() * 35,
+          vx: 0.2 + Math.random() * 0.25,
+          alpha: 0.22 + Math.random() * 0.16
+        });
+      }
+    }
+  }
+
+  function drawCuteSun(x, y, t) {
+    ctx.save();
+    ctx.translate(x, y);
+    // Soft outer halo
+    const grad = ctx.createRadialGradient(0, 0, 26, 0, 0, 105);
+    grad.addColorStop(0, 'rgba(255, 232, 133, 0.65)');
+    grad.addColorStop(1, 'rgba(255, 232, 133, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 105, 0, Math.PI * 2); ctx.fill();
+
+    // Rotating rays
+    ctx.save();
+    ctx.rotate(t * 0.004);
+    ctx.strokeStyle = 'rgba(255, 236, 153, 0.85)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 10; i++) {
+      const ang = (i * Math.PI * 2) / 10;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * 44, Math.sin(ang) * 44);
+      ctx.lineTo(Math.cos(ang) * 58, Math.sin(ang) * 58);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Sun body
+    ctx.fillStyle = '#FFD95A';
+    ctx.beginPath(); ctx.arc(0, 0, 36, 0, Math.PI * 2); ctx.fill();
+
+    // Rosy cheeks
+    ctx.fillStyle = 'rgba(255, 138, 156, 0.55)';
+    ctx.beginPath(); ctx.ellipse(-15, 6, 5.5, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(15, 6, 5.5, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Cute eyes (blink occasionally)
+    const blink = (t % 220) > 210;
+    ctx.fillStyle = '#5C4326';
+    ctx.strokeStyle = '#5C4326';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    if (blink) {
+      ctx.beginPath(); ctx.moveTo(-13, -3); ctx.lineTo(-7, -3); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(7, -3); ctx.lineTo(13, -3); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(-10, -3, 3.1, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(10, -3, 3.1, 0, Math.PI * 2); ctx.fill();
+    }
+    // Smile
+    ctx.beginPath(); ctx.arc(0, 3, 6.5, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCuteMoon(x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    const grad = ctx.createRadialGradient(0, 0, 20, 0, 0, 88);
+    grad.addColorStop(0, 'rgba(255, 245, 196, 0.35)');
+    grad.addColorStop(1, 'rgba(255, 245, 196, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0, 0, 88, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = '#FFF0B3';
+    ctx.beginPath();
+    ctx.arc(0, 0, 32, 0.25 * Math.PI, 1.75 * Math.PI, false);
+    ctx.arc(12, -4, 24, 1.62 * Math.PI, 0.38 * Math.PI, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPuffyCloud(c, isDarkCloud) {
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.scale(c.scale, c.scale);
+    ctx.fillStyle = isDarkCloud
+      ? `rgba(204, 220, 240, ${c.alpha * 0.72})`
+      : `rgba(255, 255, 255, ${c.alpha})`;
+    ctx.beginPath();
+    ctx.arc(-28, 8, 22, 0, Math.PI * 2);
+    ctx.arc(0, -4, 30, 0, Math.PI * 2);
+    ctx.arc(30, 6, 23, 0, Math.PI * 2);
+    ctx.arc(4, 14, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function animateWeather() {
+    tick++;
+    ctx.clearRect(0, 0, cw, ch);
+
+    const isNight = currentTheme === 'clear-night' || currentTheme === 'partly-cloudy-night';
+    const isSunny = currentTheme === 'clear-day' || currentTheme === 'partly-cloudy-day';
+    const isRain = currentTheme === 'rain' || currentTheme === 'storm';
+    const isSnow = currentTheme === 'snow';
+    const isFog = currentTheme === 'fog';
+
+    // Stars & occasional shooting star
+    if (isNight) {
+      stars.forEach(s => {
+        const a = 0.35 + 0.6 * Math.abs(Math.sin(tick * s.speed + s.phase));
+        ctx.fillStyle = `rgba(255, 252, 230, ${a})`;
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+      });
+      if (!shootingStar && Math.random() < 0.004) {
+        shootingStar = { x: cw * (0.3 + Math.random() * 0.6), y: 20 + Math.random() * 140, vx: -8, vy: 4, life: 36 };
+      }
+      if (shootingStar) {
+        ctx.strokeStyle = `rgba(255, 248, 210, ${shootingStar.life / 36})`;
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(shootingStar.x, shootingStar.y);
+        ctx.lineTo(shootingStar.x - shootingStar.vx * 4, shootingStar.y - shootingStar.vy * 4);
+        ctx.stroke();
+        shootingStar.x += shootingStar.vx;
+        shootingStar.y += shootingStar.vy;
+        shootingStar.life--;
+        if (shootingStar.life <= 0) shootingStar = null;
+      }
+      drawCuteMoon(cw - Math.min(115, cw * 0.16), 95);
+    }
+
+    if (isSunny) {
+      drawCuteSun(cw - Math.min(115, cw * 0.16), 95, tick);
+    }
+
+    // Puffy drifting clouds
+    const darkCloud = isRain || currentTheme === 'storm' || isNight;
+    clouds.forEach(c => {
+      c.x += c.speed;
+      if (c.x > cw + 150) {
+        c.x = -160;
+        c.y = 35 + Math.random() * Math.min(ch * 0.42, 260);
+      }
+      drawPuffyCloud(c, darkCloud);
+    });
+
+    // Fog puffs
+    if (isFog) {
+      particles.forEach(f => {
+        f.x += f.vx;
+        if (f.x - f.rx > cw) f.x = -f.rx;
+        ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha})`;
+        ctx.beginPath();
+        ctx.ellipse(f.x, f.y, f.rx, f.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    // Raindrops + Cute Water Splashes
+    if (isRain) {
+      ctx.lineCap = 'round';
+      particles.forEach(p => {
+        ctx.strokeStyle = `rgba(219, 240, 255, ${p.alpha})`;
+        ctx.lineWidth = p.w;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + p.vx * 1.4, p.y + p.len);
+        ctx.stroke();
+
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.y > ch - 12) {
+          if (Math.random() < 0.35 && splashes.length < 36) {
+            splashes.push({ x: p.x, y: ch - 10 - Math.random() * 14, r: 2, maxR: 10 + Math.random() * 8, alpha: 0.65 });
+          }
+          p.y = -20 - Math.random() * 60;
+          p.x = Math.random() * (cw + 120);
+        }
+      });
+
+      // Ripple splashes at bottom
+      for (let i = splashes.length - 1; i >= 0; i--) {
+        const sp = splashes[i];
+        ctx.strokeStyle = `rgba(230, 246, 255, ${sp.alpha})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.38, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        sp.r += 0.65;
+        sp.alpha -= 0.04;
+        if (sp.alpha <= 0 || sp.r >= sp.maxR) splashes.splice(i, 1);
+      }
+
+      // Gentle lightning flash on storm
+      if (currentTheme === 'storm') {
+        if (flashAlpha <= 0 && Math.random() < 0.006) flashAlpha = 0.38;
+        if (flashAlpha > 0) {
+          ctx.fillStyle = `rgba(255, 251, 224, ${flashAlpha})`;
+          ctx.fillRect(0, 0, cw, ch);
+          flashAlpha -= 0.025;
+        }
+      }
+    }
+
+    // Soft Swaying Snowflakes
+    if (isSnow) {
+      particles.forEach(p => {
+        p.y += p.vy;
+        p.x += Math.sin(tick * 0.02 + p.phase) * p.swayAmp;
+        if (p.y > ch + 10) {
+          p.y = -12;
+          p.x = Math.random() * cw;
+        }
+        ctx.fillStyle = `rgba(255, 255, 255, ${p.alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    requestAnimationFrame(animateWeather);
+  }
+
+  window.addEventListener('resize', resizeCanvas);
+
+  // ---------------- Curated Global Chinese City Database ----------------
+  const GLOBAL_CITIES = [
+    { id: 1, name: '台北', aliases: ['臺北', '台北市', '臺北市', 'Taipei'], country: '台灣', admin1: '台北市', lat: 25.033, lon: 121.565, tz: 'Asia/Taipei', abbr: 'CST', demo: { temp: 24, feels: 26, hi: 27, lo: 20, hum: 74, uv: 6.2, wind: 16, gust: 28, dir: 55, press: 1014, cloud: 45, code: 2, isDay: true, aqi: 42, euAqi: 24, pm25: 10.4, pm10: 19.2, o3: 48, no2: 18, so2: 4.2, co: 290, sunrise: '06:24', sunset: '17:08', eq: [], eonet: [] } },
+    { id: 2, name: '東京', aliases: ['東京都', 'Tokyo', '东京'], country: '日本', admin1: '東京都', lat: 35.676, lon: 139.650, tz: 'Asia/Tokyo', abbr: 'JST', demo: { temp: 14, feels: 12, hi: 16, lo: 8, hum: 58, uv: 3.8, wind: 19, gust: 32, dir: 320, press: 1019, cloud: 20, code: 1, isDay: true, aqi: 36, euAqi: 19, pm25: 8.6, pm10: 16.5, o3: 54, no2: 22, so2: 3.1, co: 240, sunrise: '06:33', sunset: '16:28', eq: [{ mag: 4.8, place: '日本千葉縣東方海域', dist: 74, depth: 36.2, hoursAgo: 5 }], eonet: [] } },
+    { id: 3, name: '釜山', aliases: ['釜山廣域市', 'Busan'], country: '韓國', admin1: '釜山廣域市', lat: 35.180, lon: 129.076, tz: 'Asia/Seoul', abbr: 'KST', demo: { temp: 11, feels: 9, hi: 14, lo: 5, hum: 62, uv: 3.4, wind: 18, gust: 30, dir: 300, press: 1020, cloud: 25, code: 1, isDay: true, aqi: 46, euAqi: 25, pm25: 12.0, pm10: 24.5, o3: 48, no2: 20, so2: 4.1, co: 270, sunrise: '07:15', sunset: '17:13', eq: [], eonet: [] } },
+    { id: 4, name: '首爾', aliases: ['首尔', '漢城', 'Seoul'], country: '韓國', admin1: '首爾特別市', lat: 37.566, lon: 126.978, tz: 'Asia/Seoul', abbr: 'KST', demo: { temp: 6, feels: 3, hi: 9, lo: 1, hum: 52, uv: 2.9, wind: 14, gust: 24, dir: 295, press: 1023, cloud: 30, code: 2, isDay: true, aqi: 84, euAqi: 46, pm25: 27.5, pm10: 49.0, o3: 41, no2: 31, so2: 6.4, co: 410, sunrise: '07:29', sunset: '17:14', eq: [], eonet: [] } },
+    { id: 5, name: '倫敦', aliases: ['伦敦', 'London'], country: '英國', admin1: '英格蘭', lat: 51.507, lon: -0.128, tz: 'Europe/London', abbr: 'GMT', demo: { temp: 9, feels: 7, hi: 11, lo: 5, hum: 84, uv: 1.1, wind: 21, gust: 36, dir: 235, press: 1006, cloud: 92, code: 63, isDay: true, aqi: 26, euAqi: 14, pm25: 6.1, pm10: 12.8, o3: 44, no2: 19, so2: 2.1, co: 205, sunrise: '07:45', sunset: '15:54', eq: [], eonet: [] } },
+    { id: 6, name: '雪梨', aliases: ['悉尼', 'Sydney'], country: '澳洲', admin1: '新南威爾斯州', lat: -33.869, lon: 151.209, tz: 'Australia/Sydney', abbr: 'AEDT', demo: { temp: 27, feels: 28, hi: 30, lo: 20, hum: 61, uv: 9.4, wind: 24, gust: 40, dir: 45, press: 1015, cloud: 15, code: 0, isDay: true, aqi: 28, euAqi: 15, pm25: 6.5, pm10: 15.2, o3: 52, no2: 11, so2: 2.4, co: 180, sunrise: '05:37', sunset: '19:53', eq: [], eonet: [{ cat: '野火災害', title: 'Blue Mountains Brushfire', dist: 168, sev: 'watch' }] } },
+    { id: 7, name: '札幌', aliases: ['札幌市', 'Sapporo'], country: '日本', admin1: '北海道', lat: 43.062, lon: 141.354, tz: 'Asia/Tokyo', abbr: 'JST', demo: { temp: -1, feels: -6, hi: 2, lo: -5, hum: 78, uv: 1.2, wind: 22, gust: 40, dir: 315, press: 1010, cloud: 86, code: 73, isDay: true, aqi: 18, euAqi: 10, pm25: 4.3, pm10: 9.6, o3: 52, no2: 12, so2: 2.1, co: 195, sunrise: '06:46', sunset: '16:00', eq: [], eonet: [] } },
+    { id: 8, name: '新加坡', aliases: ['Singapore'], country: '新加坡', admin1: '中區', lat: 1.352, lon: 103.820, tz: 'Asia/Singapore', abbr: 'SGT', demo: { temp: 30, feels: 35, hi: 32, lo: 25, hum: 83, uv: 8.6, wind: 12, gust: 26, dir: 165, press: 1009, cloud: 78, code: 95, isDay: true, aqi: 54, euAqi: 30, pm25: 14.2, pm10: 25.8, o3: 49, no2: 21, so2: 7.5, co: 310, sunrise: '06:51', sunset: '18:55', eq: [], eonet: [] } },
+    { id: 9, name: '紐約', aliases: ['纽约', 'New York'], country: '美國', admin1: '紐約州', lat: 40.713, lon: -74.006, tz: 'America/New_York', abbr: 'EST', demo: { temp: 8, feels: 5, hi: 11, lo: 3, hum: 66, uv: 1.4, wind: 22, gust: 38, dir: 260, press: 1011, cloud: 80, code: 0, isDay: false, aqi: 31, euAqi: 16, pm25: 7.2, pm10: 14.1, o3: 39, no2: 24, so2: 2.8, co: 220, sunrise: '07:02', sunset: '16:29', eq: [], eonet: [] } },
+    { id: 10, name: '巴黎', aliases: ['Paris'], country: '法國', admin1: '法蘭西島', lat: 48.857, lon: 2.352, tz: 'Europe/Paris', abbr: 'CET', demo: { temp: 10, feels: 8, hi: 12, lo: 4, hum: 79, uv: 1.6, wind: 15, gust: 26, dir: 210, press: 1012, cloud: 75, code: 3, isDay: true, aqi: 44, euAqi: 26, pm25: 11.0, pm10: 21.4, o3: 46, no2: 25, so2: 2.9, co: 250, sunrise: '08:23', sunset: '16:54', eq: [], eonet: [] } },
+    { id: 11, name: '舊金山', aliases: ['旧金山', '三藩市', 'San Francisco'], country: '美國', admin1: '加利福尼亞州', lat: 37.775, lon: -122.419, tz: 'America/Los_Angeles', abbr: 'PST', demo: { temp: 13, feels: 12, hi: 16, lo: 9, hum: 76, uv: 0.5, wind: 18, gust: 30, dir: 285, press: 1017, cloud: 62, code: 45, isDay: false, aqi: 34, euAqi: 18, pm25: 8.1, pm10: 17.0, o3: 42, no2: 16, so2: 2.2, co: 215, sunrise: '07:08', sunset: '16:51', eq: [{ mag: 3.8, place: '12 km E of Fremont, CA', dist: 48, depth: 9.6, hoursAgo: 14 }], eonet: [] } },
+    { id: 12, name: '雷克雅維克', aliases: ['Reykjavik'], country: '冰島', admin1: '首都區', lat: 64.147, lon: -21.943, tz: 'Atlantic/Reykjavik', abbr: 'GMT', demo: { temp: -2, feels: -8, hi: 0, lo: -5, hum: 82, uv: 0.2, wind: 31, gust: 54, dir: 15, press: 994, cloud: 88, code: 73, isDay: false, aqi: 14, euAqi: 8, pm25: 3.1, pm10: 7.4, o3: 58, no2: 6, so2: 4.8, co: 150, sunrise: '10:48', sunset: '15:42', eq: [{ mag: 4.1, place: 'Reykjanes Peninsula, Iceland', dist: 38, depth: 5.2, hoursAgo: 6 }], eonet: [{ cat: '火山活動', title: 'Sundhnukur Crater Row Volcanic Activity', dist: 42, sev: 'critical' }] } }
+  ];
+
+  const QUICK_IDS = [1, 2, 3, 5, 6, 7, 8, 9];
+
+  // ---------------- Weather Code, Cute Messages & Kawaii SVG Icons ----------------
+  function interpretCode(code, isDay = true) {
+    const map = {
+      0: ['晴朗', isDay ? 'sun' : 'moon', isDay ? 'clear-day' : 'clear-night'],
+      1: ['大致晴朗', isDay ? 'sun' : 'moon', isDay ? 'clear-day' : 'clear-night'],
+      2: ['多雲時晴', isDay ? 'partly-cloudy-day' : 'partly-cloudy-night', isDay ? 'partly-cloudy-day' : 'partly-cloudy-night'],
+      3: ['陰天', 'cloud', 'cloudy'],
+      45: ['起霧', 'fog', 'fog'],
+      48: ['霧凇濃霧', 'fog', 'fog'],
+      51: ['毛毛細雨', 'rain', 'rain'],
+      53: ['細雨', 'rain', 'rain'],
+      55: ['較密細雨', 'rain', 'rain'],
+      61: ['小雨', 'rain', 'rain'],
+      63: ['中雨', 'rain', 'rain'],
+      65: ['大雨', 'heavy-rain', 'rain'],
+      71: ['小雪', 'snow', 'snow'],
+      73: ['中雪', 'snow', 'snow'],
+      75: ['大雪', 'snow', 'snow'],
+      80: ['短暫陣雨', 'rain', 'rain'],
+      81: ['中度陣雨', 'rain', 'rain'],
+      82: ['強烈陣雨', 'heavy-rain', 'storm'],
+      95: ['雷雨', 'storm', 'storm'],
+      96: ['雷雨夾帶冰雹', 'storm', 'storm'],
+      99: ['強雷雨冰雹', 'storm', 'storm'],
+    };
+    const [desc, icon, theme] = map[code] || ['多雲', 'cloud', 'cloudy'];
+    return { desc, icon, theme };
+  }
+
+  function cuteWeatherTip(theme) {
+    const tips = {
+      'clear-day': '今天陽光超可愛，很適合出門散步曬太陽喔 ☀️',
+      'clear-night': '星星閃閃發亮，祝你今晚有個甜甜的好夢 🌙',
+      'partly-cloudy-day': '雲朵軟綿綿的，微風徐徐好舒服 ⛅',
+      'partly-cloudy-night': '微涼的雲夜，出門記得加件小外套喔 ☁️',
+      'cloudy': '天空蓋了一層蓬鬆雲被，心情也要亮晶晶的 ☁️',
+      'fog': '外面霧濛濛像棉花糖一樣，行車走路小心慢行喔 🌫️',
+      'rain': '滴滴答答下雨中～出門別忘了帶可愛的雨傘喔 ☔',
+      'snow': '飄雪啦！軟綿綿的雪花好夢幻，記得戴圍巾保暖 ❄️',
+      'storm': '外頭打雷又下雨，乖乖待在室內喝杯熱飲最安全 ⚡'
+    };
+    return tips[theme] || '祝你今天有個美好的一天 🌈';
+  }
+
+  function classifyAqi(aqi) {
+    if (aqi <= 50) return { level: 'good', label: '優良 😊', cls: 'bg-emerald-300/35 text-emerald-900 dark-pill-good', advice: '空氣好清新！超適合開窗通風或到公園走走。' };
+    if (aqi <= 100) return { level: 'moderate', label: '普通 🙂', cls: 'bg-amber-200/50 text-amber-900', advice: '空氣品質尚可，敏感族群可以稍微留意一下喔。' };
+    if (aqi <= 150) return { level: 'sensitive', label: '敏感注意 😷', cls: 'bg-orange-300/45 text-orange-950', advice: '呼吸道敏感的朋友建議減少戶外劇烈運動喔。' };
+    if (aqi <= 200) return { level: 'unhealthy', label: '不健康 😷', cls: 'bg-rose-300/45 text-rose-950', advice: '出門記得戴上口罩，在家打開空氣清淨機吧。' };
+    if (aqi <= 300) return { level: 'very-unhealthy', label: '非常不良 🚨', cls: 'bg-pink-400/45 text-rose-950', advice: '空氣污染偏重，盡量留在室內減少外出喔。' };
+    return { level: 'hazardous', label: '危害級 🚨', cls: 'bg-purple-400/45 text-purple-950', advice: '空氣品質危害健康，請嚴格避免外出並做好防護。' };
+  }
+
+  function kawaiiWeatherSvg(icon, size = 36) {
+    const s = `width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" aria-hidden="true"`;
+    const face = (cx, cy, sc = 1) => `
+      <g transform="translate(${cx},${cy}) scale(${sc})">
+        <ellipse cx="-6.5" cy="2.5" rx="2.6" ry="1.5" fill="#FF92A5" opacity="0.75"/>
+        <ellipse cx="6.5" cy="2.5" rx="2.6" ry="1.5" fill="#FF92A5" opacity="0.75"/>
+        <circle cx="-4.5" cy="-1" r="1.6" fill="#4A3A3A"/>
+        <circle cx="4.5" cy="-1" r="1.6" fill="#4A3A3A"/>
+        <path d="M-2.2 1.8 Q0 4 2.2 1.8" stroke="#4A3A3A" stroke-width="1.5" stroke-linecap="round" fill="none"/>
+      </g>`;
+
+    if (icon === 'sun') return `<svg ${s}><circle cx="32" cy="32" r="15" fill="#FFD95A"/><g stroke="#FFE580" stroke-width="3.4" stroke-linecap="round"><line x1="32" y1="6" x2="32" y2="12"/><line x1="32" y1="52" x2="32" y2="58"/><line x1="6" y1="32" x2="12" y2="32"/><line x1="52" y1="32" x2="58" y2="32"/><line x1="13.5" y1="13.5" x2="18" y2="18"/><line x1="46" y1="46" x2="50.5" y2="50.5"/><line x1="50.5" y1="13.5" x2="46" y2="18"/><line x1="18" y1="46" x2="13.5" y2="50.5"/></g>${face(32, 33, 1.05)}</svg>`;
+    if (icon === 'moon') return `<svg ${s}><path d="M41.5 39.2A16.5 16.5 0 0 1 24.8 22.5c0-3.2.9-6.2 2.5-8.7A17.5 17.5 0 1 0 50.2 36.7a16.4 16.4 0 0 1-8.7 2.5Z" fill="#FFEBA3"/><circle cx="46" cy="18" r="2.2" fill="#FFF7D6"/><circle cx="52" cy="26" r="1.5" fill="#FFF7D6"/>${face(27, 36, 0.8)}</svg>`;
+    if (icon === 'partly-cloudy-day') return `<svg ${s}><circle cx="24" cy="23" r="11" fill="#FFD95A"/><path d="M20 48h26a10 10 0 0 0 1.4-19.9A13.5 13.5 0 0 0 21.5 25a11 11 0 0 0-1.5 23Z" fill="#FFFFFF" stroke="#E2EEF9" stroke-width="1.5"/>${face(34, 38, 0.92)}</svg>`;
+    if (icon === 'partly-cloudy-night') return `<svg ${s}><path d="M32 23a10 10 0 0 1-10-10c0-1.6.4-3.1 1-4.5A11 11 0 1 0 36.5 22c-1.4.6-2.9 1-4.5 1Z" fill="#FFEBA3"/><path d="M20 48h26a10 10 0 0 0 1.4-19.9A13.5 13.5 0 0 0 21.5 25a11 11 0 0 0-1.5 23Z" fill="#EDF5FF" stroke="#D3E4F7" stroke-width="1.5"/>${face(34, 38, 0.92)}</svg>`;
+    if (icon === 'fog') return `<svg ${s}><path d="M18 37h28a9.5 9.5 0 0 0 1.4-18.9A13 13 0 0 0 21.5 15.5a10.5 10.5 0 0 0-3.5 21.5Z" fill="#F2F7FC" stroke="#DCE8F4" stroke-width="1.5"/>${face(32, 28, 0.88)}<g stroke="#CBDCEB" stroke-width="3.2" stroke-linecap="round"><line x1="14" y1="45" x2="50" y2="45"/><line x1="20" y1="52" x2="44" y2="52"/></g></svg>`;
+    if (icon === 'rain' || icon === 'heavy-rain') return `<svg ${s}><path d="M17 38h30a9.5 9.5 0 0 0 1.5-18.9A13 13 0 0 0 22 16a11 11 0 0 0-5 22Z" fill="#E3F2FD" stroke="#BFDDF7" stroke-width="1.5"/>${face(32, 28, 0.9)}<g fill="#60B6F7"><path d="M22 44c0 3-2.4 5.5-2.4 5.5S17.2 47 17.2 44a2.4 2.4 0 1 1 4.8 0Z"/><path d="M34 46c0 3-2.4 5.5-2.4 5.5S29.2 49 29.2 46a2.4 2.4 0 1 1 4.8 0Z"/><path d="M46 44c0 3-2.4 5.5-2.4 5.5S41.2 47 41.2 44a2.4 2.4 0 1 1 4.8 0Z"/></g></svg>`;
+    if (icon === 'snow') return `<svg ${s}><path d="M17 38h30a9.5 9.5 0 0 0 1.5-18.9A13 13 0 0 0 22 16a11 11 0 0 0-5 22Z" fill="#FFFFFF" stroke="#D9ECFA" stroke-width="1.5"/>${face(32, 28, 0.9)}<g fill="#9ED5FF"><circle cx="22" cy="46" r="2.8"/><circle cx="32" cy="50" r="3"/><circle cx="42" cy="46" r="2.8"/></g></svg>`;
+    if (icon === 'storm') return `<svg ${s}><path d="M17 37h30a9.5 9.5 0 0 0 1.5-18.9A13 13 0 0 0 22 15a11 11 0 0 0-5 22Z" fill="#D2DFF0" stroke="#B4C6DF" stroke-width="1.5"/>${face(32, 27, 0.85)}<path d="M35 36 26 48h6.5L30 58l10.5-13.5H34L35 36Z" fill="#FFD452" stroke="#F59E0B" stroke-width="1"/></svg>`;
+    return `<svg ${s}><path d="M18 46h29a10.5 10.5 0 0 0 1.6-20.9A14.5 14.5 0 0 0 20 21.5a12 12 0 0 0-2 24.5Z" fill="#FFFFFF" stroke="#DCE9F5" stroke-width="1.5"/>${face(33, 35, 0.95)}</svg>`;
+  }
+
+  // ---------------- State ----------------
+  const loadSaved = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch { return fb; } };
+  const saveLocal = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+  const state = {
+    unit: loadSaved("sky_unit_v1", "C"),
+    eqRadius: loadSaved("sky_radius_v1", 100),
+    favorites: loadSaved("sky_favs_v1", [GLOBAL_CITIES[0], GLOBAL_CITIES[1]]),
+    activeCity: GLOBAL_CITIES[0],
+    weatherPayload: null,
+    dataMode: 'demo',
+    disasterFilter: 'all',
+    expandedDay: null,
+  };
+
+  function cToUnit(c) { return state.unit === 'F' ? (c * 9) / 5 + 32 : c; }
+  function fmtTemp(c, dec = 0) { return `${cToUnit(c).toFixed(dec)}°`; }
+  function fmtWindDir(deg) {
+    const dirs = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
+    return `${dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8]}風`;
+  }
+  function fmtUv(uv) {
+    if (uv < 3) return '低量級';
+    if (uv < 6) return '中量級';
+    if (uv < 8) return '高量級';
+    if (uv < 11) return '過量級';
+    return '危險級';
+  }
+  function localTimeForTz(tz) {
+    try {
+      return new Intl.DateTimeFormat('zh-TW', { timeZone: tz, month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+    } catch { return ''; }
+  }
+  function localHMForTz(tz) {
+    try {
+      return new Intl.DateTimeFormat('zh-TW', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+    } catch { return '12:00'; }
+  }
+
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const rad = d => (d * Math.PI) / 180;
+    const dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  // ---------------- Demo Data Builder ----------------
+  function buildDemoPayload(city) {
+    const d = city.demo || {
+      temp: 18, feels: 18, hi: 21, lo: 14, hum: 65, uv: 4.5, wind: 14, gust: 24, dir: 180,
+      press: 1015, cloud: 35, code: 2, isDay: true, aqi: 40, euAqi: 22,
+      pm25: 10.2, pm10: 19.5, o3: 46, no2: 18, so2: 3.4, co: 260,
+      sunrise: '06:35', sunset: '17:35', eq: [], eonet: []
+    };
+    const now = new Date();
+    const weekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+    const codeCycle = [d.code, 2, 1, 61, 3, 0, 2];
+    const rainCycle = [d.code >= 60 ? 75 : 20, 35, 15, 70, 40, 10, 25];
+    const tempOffsets = [0, 1, -1, -2, 0, 2, 1];
+
+    const daily = Array.from({ length: 7 }, (_, i) => {
+      const dt = new Date(now.getTime() + i * 86400000);
+      const dateStr = dt.toISOString().slice(0, 10);
+      const code = i === 0 ? d.code : codeCycle[i];
+      const meta = interpretCode(code, true);
+      const [rh, rm] = d.sunrise.split(':').map(Number);
+      const [sh, sm] = d.sunset.split(':').map(Number);
+      const daylightMin = Math.max(240, (sh * 60 + sm) - (rh * 60 + rm));
+      return {
+        date: dateStr,
+        weekday: i === 0 ? '今天' : i === 1 ? '明天' : weekdays[dt.getDay()],
+        shortDate: `${dt.getMonth() + 1}/${dt.getDate()}`,
+        code, desc: meta.desc, icon: meta.icon,
+        tempMax: d.hi + tempOffsets[i], tempMin: d.lo + tempOffsets[i],
+        rainProb: rainCycle[i], rainSum: rainCycle[i] >= 65 ? 14.6 : rainCycle[i] >= 35 ? 3.2 : 0,
+        uvMax: Math.max(0.5, d.uv + (i % 2 === 0 ? 0.4 : -0.5)),
+        windMax: d.wind + (i === 3 ? 10 : 2), gustMax: d.gust + (i === 3 ? 14 : 4),
+        sunrise: d.sunrise, sunset: d.sunset,
+        daylightStr: `${Math.floor(daylightMin / 60)} 小時 ${daylightMin % 60} 分`,
+      };
+    });
+
+    const curMeta = interpretCode(d.code, d.isDay);
+    const aqiInfo = classifyAqi(d.aqi);
+    const alerts = [];
+    if (d.code >= 95) alerts.push({ id: 'wx-storm', cat: 'weather', sev: 'watch', title: '今日雷暴注意報', summary: '對流旺盛，外出請留意雷擊與短時強降雨。', source: 'Open-Meteo 氣象分析', time: '今日' });
+    if (d.code === 73 || d.code === 75) alerts.push({ id: 'wx-snow', cat: 'weather', sev: 'warning', title: '顯著降雪警報', summary: '路面恐有積雪結冰，行車請注意防滑。', source: 'Open-Meteo 氣象分析', time: '今日' });
+    if (d.aqi >= 151) alerts.push({ id: 'aqi-warn', cat: 'air_quality', sev: 'watch', title: `空氣品質不良警示（US AQI ${d.aqi}）`, summary: aqiInfo.advice, source: 'Open-Meteo 空品監測', time: '即時' });
+    (d.eq || []).forEach((eq, idx) => {
+      if (eq.dist <= state.eqRadius && !(eq.dist > 80 && eq.mag < 4.5)) {
+        alerts.push({ id: `eq-${idx}`, cat: 'earthquake', sev: eq.mag >= 5 ? 'warning' : 'watch', title: `規模 M${eq.mag.toFixed(1)} 地震`, summary: `震央位於 ${eq.place}，距離約 ${eq.dist} 公里，震源深度 ${eq.depth} 公里。`, source: 'USGS 美國地質調查局', time: `${eq.hoursAgo} 小時前`, dist: eq.dist });
+      }
+    });
+    const globalR = Math.max(state.eqRadius * 2, 200);
+    (d.eonet || []).forEach((ev, idx) => {
+      if (ev.dist <= globalR) {
+        alerts.push({ id: `eonet-${idx}`, cat: 'global', sev: ev.sev || 'watch', title: `${ev.cat}：${ev.title}`, summary: `NASA 全球自然事件監測顯示活躍中，距離約 ${ev.dist} 公里。`, source: 'NASA EONET', time: '活躍中', dist: ev.dist });
+      }
+    });
+
+    const rank = { none: 0, advisory: 1, watch: 2, warning: 3, critical: 4 };
+    let highest = 'none';
+    alerts.forEach(a => { if (rank[a.sev] > rank[highest]) highest = a.sev; });
+
+    return {
+      city,
+      current: { temp: d.temp, feels: d.feels, hum: d.hum, uv: d.uv, wind: d.wind, gust: d.gust, dir: d.dir, press: d.press, cloud: d.cloud, desc: curMeta.desc, icon: curMeta.icon, theme: curMeta.theme, isDay: d.isDay, localHM: localHMForTz(city.tz) },
+      daily,
+      airQuality: { usAqi: d.aqi, euAqi: d.euAqi, ...aqiInfo, pm25: d.pm25, pm10: d.pm10, o3: d.o3, no2: d.no2, so2: d.so2, co: d.co },
+      disasters: { hasActive: alerts.length > 0, highest, eqRadius: state.eqRadius, globalRadius: globalR, alerts }
+    };
+  }
+
+  // ---------------- Live API Fetch ----------------
+  let eonetCache = { at: 0, events: [] };
+  const EONET_ZH = {
+    wildfires: '野火災害', severeStorms: '強烈風暴 / 氣旋', volcanoes: '火山活動',
+    floods: '洪水災害', landslides: '土石流 / 山崩', drought: '乾旱',
+    dustHaze: '沙塵暴 / 霾害', snow: '暴雪災害', tempExtremes: '極端氣溫事件'
+  };
+
+  async function tryFetchLivePayload(city) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 7000);
+    const globalR = Math.max(state.eqRadius * 2, 200);
+    const startDate = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+
+    try {
+      const wxUrl = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&timezone=auto&forecast_days=7&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,daylight_duration,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max`;
+      const aqiUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${city.lat}&longitude=${city.lon}&timezone=auto&current=us_aqi,european_aqi,pm2_5,pm10,ozone,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide`;
+      const usgsUrl = `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=${city.lat}&longitude=${city.lon}&maxradiuskm=${state.eqRadius}&minmagnitude=3.5&starttime=${startDate}&orderby=time&limit=8`;
+
+      const eonetPromise = (Date.now() - eonetCache.at < 600000 && eonetCache.events.length)
+        ? Promise.resolve(eonetCache.events)
+        : fetch('https://eonet.gsfc.nasa.gov/api/v3/events?status=open&days=30&limit=180', { signal: ctrl.signal })
+            .then(r => r.ok ? r.json() : { events: [] })
+            .then(d => { eonetCache = { at: Date.now(), events: d.events || [] }; return eonetCache.events; })
+            .catch(() => []);
+
+      const [wxRes, aqiRes, usgsRes, eonetEvents] = await Promise.all([
+        fetch(wxUrl, { signal: ctrl.signal }),
+        fetch(aqiUrl, { signal: ctrl.signal }).catch(() => null),
+        fetch(usgsUrl, { signal: ctrl.signal }).catch(() => null),
+        eonetPromise
+      ]);
+      if (!wxRes.ok) throw new Error('wx failed');
+      const wx = await wxRes.json();
+      const aqiData = aqiRes && aqiRes.ok ? await aqiRes.json() : null;
+      const usgsData = usgsRes && usgsRes.ok ? await usgsRes.json() : null;
+
+      const isDay = wx.current.is_day === 1;
+      const curMeta = interpretCode(wx.current.weather_code, isDay);
+      const weekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+      const daily = wx.daily.time.map((dateStr, i) => {
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        const meta = interpretCode(wx.daily.weather_code[i], true);
+        const mins = Math.round((wx.daily.daylight_duration[i] || 0) / 60);
+        return {
+          date: dateStr,
+          weekday: i === 0 ? '今天' : i === 1 ? '明天' : weekdays[dt.getUTCDay()],
+          shortDate: `${m}/${d}`,
+          code: wx.daily.weather_code[i], desc: meta.desc, icon: meta.icon,
+          tempMax: wx.daily.temperature_2m_max[i], tempMin: wx.daily.temperature_2m_min[i],
+          rainProb: wx.daily.precipitation_probability_max[i] ?? 0,
+          rainSum: wx.daily.precipitation_sum[i] ?? 0,
+          uvMax: wx.daily.uv_index_max[i] ?? 0,
+          windMax: wx.daily.wind_speed_10m_max[i] ?? 0,
+          gustMax: wx.daily.wind_gusts_10m_max[i] ?? 0,
+          sunrise: (wx.daily.sunrise[i] || '').slice(11, 16),
+          sunset: (wx.daily.sunset[i] || '').slice(11, 16),
+          daylightStr: `${Math.floor(mins / 60)} 小時 ${mins % 60} 分`,
+        };
+      });
+
+      const usAqi = aqiData?.current?.us_aqi ?? 35;
+      const aqiInfo = classifyAqi(usAqi);
+      const alerts = [];
+      daily.forEach((day, i) => {
+        const lbl = i === 0 ? '今日' : i === 1 ? '明日' : day.shortDate;
+        if (day.code >= 95) alerts.push({ id: `wx-s-${i}`, cat: 'weather', sev: 'watch', title: `${lbl} 雷暴注意報`, summary: `${day.date} 預期有雷雨發生（降雨機率 ${Math.round(day.rainProb)}%）。`, source: 'Open-Meteo 即時預報', time: day.date });
+        if (day.rainSum >= 50) alerts.push({ id: `wx-r-${i}`, cat: 'weather', sev: 'warning', title: `${lbl} 豪雨警報`, summary: `預估單日累積降水量達 ${day.rainSum.toFixed(1)} mm。`, source: 'Open-Meteo 即時預報', time: day.date });
+        if (day.gustMax >= 75) alerts.push({ id: `wx-w-${i}`, cat: 'weather', sev: 'warning', title: `${lbl} 強風警報`, summary: `最大陣風預估達 ${Math.round(day.gustMax)} km/h。`, source: 'Open-Meteo 即時預報', time: day.date });
+      });
+      if (usAqi >= 151) alerts.push({ id: 'aqi-live', cat: 'air_quality', sev: usAqi >= 201 ? 'warning' : 'watch', title: `空氣品質不良警示（US AQI ${Math.round(usAqi)}）`, summary: aqiInfo.advice, source: 'Open-Meteo 空品監測', time: '即時' });
+
+      (usgsData?.features || []).forEach(f => {
+        const mag = f.properties?.mag ?? 0;
+        const [eLon, eLat, depth] = f.geometry?.coordinates || [0, 0, 0];
+        const dist = Math.round(haversineKm(city.lat, city.lon, eLat, eLon));
+        if (dist > 80 && mag < 4.5) return;
+        if (dist > 150 && mag < 5.2) return;
+        if (dist > 250 && mag < 6.0) return;
+        alerts.push({
+          id: `usgs-${f.id}`, cat: 'earthquake',
+          sev: mag >= 6 ? 'critical' : mag >= 5 ? 'warning' : mag >= 4.2 ? 'watch' : 'advisory',
+          title: `規模 M${mag.toFixed(1)} 地震`,
+          summary: `震央位於 ${f.properties?.place || '鄰近地區'}，距離約 ${dist} 公里，震源深度 ${Number(depth).toFixed(1)} 公里。`,
+          source: 'USGS 美國地質調查局',
+          time: new Date(f.properties.time).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }),
+          dist
+        });
+      });
+
+      (eonetEvents || []).forEach(ev => {
+        const g = ev.geometry?.[ev.geometry.length - 1];
+        if (!g || g.type !== 'Point' || !Array.isArray(g.coordinates)) return;
+        const [eLon, eLat] = g.coordinates;
+        const dist = Math.round(haversineKm(city.lat, city.lon, eLat, eLon));
+        if (dist > globalR) return;
+        const cid = ev.categories?.[0]?.id || 'other';
+        const cZh = EONET_ZH[cid] || ev.categories?.[0]?.title || '自然災害';
+        alerts.push({
+          id: `eonet-${ev.id}`, cat: 'global',
+          sev: (cid === 'volcanoes' || cid === 'severeStorms') && dist <= 200 ? 'critical' : dist <= 200 ? 'warning' : 'watch',
+          title: `${cZh}：${ev.title}`,
+          summary: `NASA 全球自然事件監測顯示活躍中，距離約 ${dist} 公里。`,
+          source: 'NASA EONET 全球災害監測',
+          time: (g.date || '').slice(0, 10), dist
+        });
+      });
+
+      const rank = { none: 0, advisory: 1, watch: 2, warning: 3, critical: 4 };
+      alerts.sort((a, b) => rank[b.sev] - rank[a.sev]);
+      let highest = 'none';
+      alerts.forEach(a => { if (rank[a.sev] > rank[highest]) highest = a.sev; });
+
+      return {
+        city: { ...city, tz: wx.timezone || city.tz, abbr: wx.timezone_abbreviation || city.abbr },
+        current: {
+          temp: wx.current.temperature_2m, feels: wx.current.apparent_temperature,
+          hum: wx.current.relative_humidity_2m, uv: daily[0]?.uvMax ?? 0,
+          wind: wx.current.wind_speed_10m, gust: wx.current.wind_gusts_10m,
+          dir: wx.current.wind_direction_10m, press: wx.current.surface_pressure,
+          cloud: wx.current.cloud_cover, desc: curMeta.desc, icon: curMeta.icon,
+          theme: curMeta.theme, isDay, localHM: (wx.current.time || '').slice(11, 16)
+        },
+        daily,
+        airQuality: {
+          usAqi, euAqi: aqiData?.current?.european_aqi ?? null, ...aqiInfo,
+          pm25: aqiData?.current?.pm2_5 ?? null, pm10: aqiData?.current?.pm10 ?? null,
+          o3: aqiData?.current?.ozone ?? null, no2: aqiData?.current?.nitrogen_dioxide ?? null,
+          so2: aqiData?.current?.sulphur_dioxide ?? null, co: aqiData?.current?.carbon_monoxide ?? null
+        },
+        disasters: { hasActive: alerts.length > 0, highest, eqRadius: state.eqRadius, globalRadius: globalR, alerts }
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function loadCity(city) {
+    state.activeCity = city;
+    state.expandedDay = null;
+    state.disasterFilter = 'all';
+    state.weatherPayload = buildDemoPayload(city);
+    state.dataMode = 'demo';
+    renderAll();
+
+    try {
+      const live = await tryFetchLivePayload(city);
+      if (state.activeCity.id === city.id) {
+        state.weatherPayload = live;
+        state.dataMode = 'live';
+        renderAll();
+      }
+    } catch { /* stay on preview data */ }
+  }
+
+  // ---------------- Render ----------------
+  function applyTheme(theme) {
+    document.getElementById('skyBackdrop').className = `sky-bg theme-${theme}`;
+    const darkMood = theme === 'clear-night' || theme === 'partly-cloudy-night' || theme === 'storm';
+    document.body.classList.toggle('mood-dark', darkMood);
+    document.body.classList.toggle('mood-light', !darkMood);
+    if (theme !== currentTheme) {
+      initSceneForTheme(theme);
+    }
+  }
+
+  function renderHeaderBadges() {
+    const text = state.dataMode === 'live' ? '● 即時公開 API' : '● 互動預覽';
+    document.getElementById('modeBadgeMobile').textContent = text;
+    document.getElementById('modeBadgeDesktop').textContent = text;
+    document.querySelectorAll('.unit-toggle-btn').forEach(btn => {
+      const active = btn.dataset.unit === state.unit;
+      btn.className = `unit-toggle-btn px-2.5 lg:px-3 py-1 rounded-full font-bold transition ${active ? 'bg-[#ff8fb1] text-white shadow-sm' : 'ink-sub'}`;
+    });
+  }
+
+  function renderQuickCities() {
+    const bar = document.getElementById('quickCitiesBar');
+    const favIds = new Set(state.favorites.map(c => c.id));
+    let html = '';
+    if (state.favorites.length) {
+      html += `<span class="font-bold ink-sub mr-0.5">★ 收藏</span>`;
+      state.favorites.forEach(c => {
+        const active = c.id === state.activeCity.id;
+        html += `<button type="button" data-city-id="${c.id}" class="quick-city-btn cute-pill px-3.5 py-1.5 ${active ? 'is-active' : ''}">${c.name}</button>`;
+      });
+    }
+    html += `<span class="font-bold ink-sub ml-1 mr-0.5">✨ 探索城市</span>`;
+    QUICK_IDS.filter(id => !favIds.has(id)).forEach(id => {
+      const c = GLOBAL_CITIES.find(x => x.id === id);
+      if (!c) return;
+      const active = c.id === state.activeCity.id;
+      html += `<button type="button" data-city-id="${c.id}" class="quick-city-btn cute-pill px-3.5 py-1.5 ${active ? 'is-active' : ''}">${c.name}</button>`;
+    });
+    bar.innerHTML = html;
+    bar.querySelectorAll('.quick-city-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const c = GLOBAL_CITIES.find(x => x.id === Number(btn.dataset.cityId));
+        if (c) loadCity(c);
+      });
+    });
+  }
+
+  function buildWeeklyChartSvg(daily, isDark) {
+    const w = 680, h = 210, padL = 36, padR = 36, padT = 28, padB = 54;
+    const plotW = w - padL - padR, plotH = h - padT - padB;
+    const minT = Math.min(...daily.map(d => d.tempMin));
+    const maxT = Math.max(...daily.map(d => d.tempMax));
+    const span = Math.max(maxT - minT, 1);
+    const xFor = i => padL + (i / (daily.length - 1)) * plotW;
+    const yFor = t => padT + plotH - ((t - minT) / span) * (plotH - 20) - 8;
+
+    const hiPts = daily.map((d, i) => ({ x: xFor(i), y: yFor(d.tempMax) }));
+    const loPts = daily.map((d, i) => ({ x: xFor(i), y: yFor(d.tempMin) }));
+    const smooth = pts => {
+      let s = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const cx = ((pts[i].x + pts[i + 1].x) / 2).toFixed(1);
+        s += ` C ${cx} ${pts[i].y.toFixed(1)}, ${cx} ${pts[i + 1].y.toFixed(1)}, ${pts[i + 1].x.toFixed(1)} ${pts[i + 1].y.toFixed(1)}`;
+      }
+      return s;
+    };
+
+    const hiPath = smooth(hiPts);
+    const loPath = smooth(loPts);
+    const band = `${hiPath} L ${loPts[loPts.length - 1].x.toFixed(1)} ${loPts[loPts.length - 1].y.toFixed(1)} ${smooth([...loPts].reverse()).replace(/^M/, 'L')} Z`;
+
+    const inkHi = isDark ? '#FFF8F0' : '#334155';
+    const inkLo = isDark ? '#BAE6FD' : '#0284C7';
+    const inkDay = isDark ? 'rgba(255,255,255,0.92)' : '#334155';
+    const inkDate = isDark ? 'rgba(255,255,255,0.62)' : '#64748B';
+
+    const bars = daily.map((d, i) => {
+      const bh = (Math.min(100, d.rainProb) / 100) * (plotH * 0.45);
+      return `<rect x="${(xFor(i) - 13).toFixed(1)}" y="${(padT + plotH - bh).toFixed(1)}" width="26" height="${bh.toFixed(1)}" rx="8" fill="#60B6F7" fill-opacity="0.28"/>`;
+    }).join('');
+
+    const dotsAndLabels = daily.map((d, i) => `
+      <circle cx="${hiPts[i].x.toFixed(1)}" cy="${hiPts[i].y.toFixed(1)}" r="4.8" fill="#FF9E80" stroke="#FFF" stroke-width="2"/>
+      <text x="${hiPts[i].x.toFixed(1)}" y="${(hiPts[i].y - 11).toFixed(1)}" text-anchor="middle" fill="${inkHi}" font-size="12.5" font-weight="700">${Math.round(cToUnit(d.tempMax))}°</text>
+      <circle cx="${loPts[i].x.toFixed(1)}" cy="${loPts[i].y.toFixed(1)}" r="4.5" fill="#60B6F7" stroke="#FFF" stroke-width="2"/>
+      <text x="${loPts[i].x.toFixed(1)}" y="${(loPts[i].y + 17).toFixed(1)}" text-anchor="middle" fill="${inkLo}" font-size="12" font-weight="700">${Math.round(cToUnit(d.tempMin))}°</text>
+      <text x="${hiPts[i].x.toFixed(1)}" y="${h - 23}" text-anchor="middle" fill="${inkDay}" font-size="12.5" font-weight="700">${d.weekday}</text>
+      <text x="${hiPts[i].x.toFixed(1)}" y="${h - 6}" text-anchor="middle" fill="${inkDate}" font-size="12" class="tabular-nums">${d.shortDate}</text>
+    `).join('');
+
+    return `
+      <svg viewBox="0 0 ${w} ${h}" class="w-full min-w-[500px] h-auto block" role="img" aria-label="未來七天氣溫與降雨趨勢圖">
+        <defs>
+          <linearGradient id="cuteBand" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#FF9E80" stop-opacity="0.28"/>
+            <stop offset="100%" stop-color="#60B6F7" stop-opacity="0.16"/>
+          </linearGradient>
+        </defs>
+        ${bars}
+        <path d="${band}" fill="url(#cuteBand)"/>
+        <path d="${hiPath}" fill="none" stroke="#FF9E80" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="${loPath}" fill="none" stroke="#60B6F7" stroke-width="3" stroke-linecap="round"/>
+        ${dotsAndLabels}
+      </svg>`;
+  }
+
+  function buildSunArcSvg(sunrise, sunset, localHM, isDark) {
+    const toM = hm => { const [h, m] = (hm || '12:00').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+    const rM = toM(sunrise), sM = toM(sunset), nM = toM(localHM);
+    const isDay = nM >= rM && nM <= sM && sM > rM;
+    const t = isDay ? Math.max(0, Math.min(1, (nM - rM) / (sM - rM))) : 0.5;
+    const sx = (1 - t) ** 2 * 28 + 2 * (1 - t) * t * 150 + t ** 2 * 272;
+    const sy = (1 - t) ** 2 * 108 + 2 * (1 - t) * t * 8 + t ** 2 * 108;
+
+    return `
+      <svg viewBox="0 0 300 130" class="w-full max-w-[330px] h-auto mx-auto">
+        <defs>
+          <linearGradient id="cuteSunG" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#FFB385"/>
+            <stop offset="50%" stop-color="#FFD95A"/>
+            <stop offset="100%" stop-color="#FF8FB1"/>
+          </linearGradient>
+        </defs>
+        <line x1="14" y1="108" x2="286" y2="108" stroke="${isDark ? 'rgba(255,255,255,0.25)' : 'rgba(100,116,139,0.28)'}" stroke-dasharray="5 5" stroke-width="2"/>
+        <path d="M 28 108 Q 150 8 272 108" fill="none" stroke="url(#cuteSunG)" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="28" cy="108" r="5" fill="#FFB385"/>
+        <circle cx="272" cy="108" r="5" fill="#FF8FB1"/>
+        ${isDay ? `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="15" fill="#FFD95A" opacity="0.32"/><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="8" fill="#FFD95A" stroke="#FFF" stroke-width="2.5"/>` : ''}
+      </svg>`;
+  }
+
+  function renderMain() {
+    const p = state.weatherPayload;
+    if (!p) return;
+    const { city, current, daily, airQuality, disasters } = p;
+    const today = daily[0];
+    const isFav = state.favorites.some(f => f.id === city.id);
+    const isDark = document.body.classList.contains('mood-dark');
+    const locMeta = [city.admin1, city.country].filter((v, i, a) => v && v !== city.name && a.indexOf(v) === i).join(' · ');
+
+    const sevLabel = { critical: '緊急警報', warning: '警報', watch: '注意報', advisory: '特報' };
+    const sevCls = {
+      critical: 'bg-rose-400/30 text-rose-700 dark:text-rose-100',
+      warning: 'bg-orange-300/40 text-orange-800',
+      watch: 'bg-amber-300/45 text-amber-900',
+      advisory: 'bg-sky-300/40 text-sky-900'
+    };
+
+    const cats = [['all', '全部動態'], ['weather', '氣象警報'], ['earthquake', '鄰近地震'], ['global', '全球重大天災'], ['air_quality', '空品危害']];
+    const visibleAlerts = state.disasterFilter === 'all' ? disasters.alerts : disasters.alerts.filter(a => a.cat === state.disasterFilter);
+    const wkMin = Math.min(...daily.map(d => d.tempMin));
+    const wkMax = Math.max(...daily.map(d => d.tempMax));
+    const wkSpan = Math.max(wkMax - wkMin, 1);
+    const aqiPct = Math.max(2, Math.min(98, ((airQuality.usAqi ?? 0) / 350) * 100));
+    const fmtPol = v => v === null || v === undefined ? '--' : `${Number(v).toFixed(1)} μg/m³`;
+
+    document.getElementById('footerCoords').textContent = `座標 ${city.lat.toFixed(3)}°, ${city.lon.toFixed(3)}°`;
+
+    document.getElementById('mainContent').innerHTML = `
+      <!-- 1. Hero Current Weather -->
+      <section class="cute-card p-5 sm:p-7">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div>
+            <div class="flex items-center gap-2.5">
+              <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight">${city.name}</h1>
+              <button id="favToggleBtn" type="button" class="w-9 h-9 rounded-full cute-pill flex items-center justify-center text-base ${isFav ? 'bg-amber-300/35 text-amber-500' : 'ink-sub'}" title="${isFav ? '取消收藏' : '加入收藏'}">
+                ${isFav ? '★' : '☆'}
+              </button>
+            </div>
+            <p class="mt-1 text-xs sm:text-sm ink-sub flex flex-wrap gap-x-3 gap-y-1">
+              ${locMeta ? `<span>📍 ${locMeta}</span>` : ''}
+              <span>🕒 當地 ${localTimeForTz(city.tz)} (${city.abbr || ''})</span>
+            </p>
+            <div class="mt-2.5 inline-block text-xs px-3 py-1 rounded-full cute-sub font-medium">
+              ${cuteWeatherTip(current.theme)}
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between sm:justify-end gap-4">
+            <div class="bob-icon">${kawaiiWeatherSvg(current.icon, 78)}</div>
+            <div class="text-right">
+              <div class="text-5xl sm:text-6xl font-extrabold leading-none tracking-tight tabular-nums">${fmtTemp(current.temp)}</div>
+              <div class="mt-1.5 text-sm flex flex-wrap justify-end gap-x-2.5">
+                <span class="font-bold">${current.desc}</span>
+                <span class="ink-sub tabular-nums">高 ${fmtTemp(today.tempMax)} · 低 ${fmtTemp(today.tempMin)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-5 pt-4 divider-t grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div class="cute-sub p-3"><div class="text-xs ink-sub">🌡️ 體感溫度</div><div class="mt-1 text-base font-bold tabular-nums">${fmtTemp(current.feels, 1)}</div></div>
+          <div class="cute-sub p-3"><div class="text-xs ink-sub">☔ 降雨機率</div><div class="mt-1 text-base font-bold tabular-nums">${Math.round(today.rainProb)}%</div></div>
+          <div class="cute-sub p-3"><div class="text-xs ink-sub">💧 相對濕度</div><div class="mt-1 text-base font-bold tabular-nums">${Math.round(current.hum)}%</div></div>
+          <div class="cute-sub p-3"><div class="text-xs ink-sub">☀️ 紫外線 UV</div><div class="mt-1 text-base font-bold tabular-nums">${current.uv.toFixed(1)} <span class="text-xs font-normal ink-sub">${fmtUv(current.uv)}</span></div></div>
+          <div class="cute-sub p-3"><div class="text-xs ink-sub">🍃 風速風向</div><div class="mt-1 text-base font-bold tabular-nums">${Math.round(current.wind)} km/h <span class="text-xs font-normal ink-sub">${fmtWindDir(current.dir)}</span></div></div>
+          <div class="cute-sub p-3"><div class="text-xs ink-sub">🎈 氣壓雲量</div><div class="mt-1 text-base font-bold tabular-nums">${Math.round(current.press)} <span class="text-xs font-normal ink-sub">${Math.round(current.cloud)}%</span></div></div>
+        </div>
+      </section>
+
+      <!-- 2. Four-in-One Disaster & Alert Center -->
+      <section class="cute-card p-5 sm:p-6">
+        <div class="flex items-start gap-3">
+          <div class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 text-xl ${disasters.hasActive ? 'bg-amber-300/35' : 'bg-emerald-300/35'}">
+            ${disasters.hasActive ? '🔔' : '🛡️'}
+          </div>
+          <div class="min-w-0">
+            <h2 class="text-base sm:text-lg font-extrabold leading-snug">
+              ${disasters.hasActive ? `提醒你！偵測到 ${disasters.alerts.length} 則天災與風險動態` : '周邊天災與極端氣象：一切平安無事 ✨'}
+            </h2>
+            <p class="mt-0.5 text-xs ink-sub">
+              監測範圍：地震半徑 ${disasters.eqRadius} km（已過濾無感遠震）· 全球災害半徑 ${disasters.globalRadius} km · 未來 7 天氣象與空品警示
+            </p>
+          </div>
+        </div>
+
+        ${disasters.hasActive ? `
+          <div class="mt-4 flex flex-wrap gap-2">
+            ${cats.map(([key, label]) => {
+              const cnt = key === 'all' ? disasters.alerts.length : disasters.alerts.filter(a => a.cat === key).length;
+              const active = state.disasterFilter === key;
+              return `<button type="button" data-dcat="${key}" class="dcat-btn cute-pill inline-flex items-center gap-1.5 px-3 py-1 text-xs ${active ? 'is-active' : ''}">${label} <span class="px-1.5 rounded-full bg-black/10 tabular-nums">${cnt}</span></button>`;
+            }).join('')}
+          </div>
+
+          <div class="mt-3.5 grid grid-cols-1 md:grid-cols-2 gap-3">
+            ${visibleAlerts.length === 0
+              ? `<p class="text-xs ink-sub">這個分類目前很平靜，沒有活躍警示喔～</p>`
+              : visibleAlerts.map(a => `
+                <article class="cute-sub p-3.5">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${isDark ? 'bg-amber-400/25 text-amber-100' : (sevCls[a.sev] || 'bg-pink-200/50')}">${sevLabel[a.sev] || '資訊'}</span>
+                    <h3 class="text-sm font-bold">${a.title}</h3>
+                  </div>
+                  <p class="mt-2 text-xs leading-relaxed ink-sub">${a.summary}</p>
+                  <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs ink-muted tabular-nums">
+                    <span>來源：${a.source}</span>
+                    ${a.time ? `<span>時間：${a.time}</span>` : ''}
+                    ${typeof a.dist === 'number' ? `<span>距離：${a.dist} km</span>` : ''}
+                  </div>
+                </article>
+              `).join('')}
+          </div>
+        ` : ''}
+      </section>
+
+      <!-- 3. 7-Day Forecast & Interactive SVG Chart -->
+      <section class="cute-card p-5 sm:p-6">
+        <div class="flex flex-wrap items-end justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-extrabold">📅 未來 7 天天氣預報與氣溫曲線</h2>
+            <p class="text-xs ink-sub mt-0.5">點選任一天可展開降水量、陣風、UV 與日照小細節</p>
+          </div>
+          <div class="flex items-center gap-3 text-xs ink-sub">
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#FF9E80]"></span>最高溫</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#60B6F7]"></span>最低溫</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2 rounded-sm bg-[#60B6F7]/40"></span>降雨機率</span>
+          </div>
+        </div>
+
+        <div class="w-full overflow-x-auto pb-3 mb-3 divider-b">
+          ${buildWeeklyChartSvg(daily, isDark)}
+        </div>
+
+        <div class="space-y-1.5">
+          ${daily.map(day => {
+            const leftPct = ((day.tempMin - wkMin) / wkSpan) * 100;
+            const widthPct = Math.max(((day.tempMax - day.tempMin) / wkSpan) * 100, 8);
+            const open = state.expandedDay === day.date;
+            return `
+              <div class="rounded-2xl transition ${open ? 'cute-sub' : 'hover:bg-white/20'}">
+                <button type="button" data-day="${day.date}" class="day-toggle-btn w-full grid grid-cols-[58px_1fr_54px_106px_18px] md:grid-cols-[76px_1.1fr_68px_138px_1.3fr_20px] items-center gap-2.5 px-3 py-2.5 text-left">
+                  <div>
+                    <div class="text-sm font-bold">${day.weekday}</div>
+                    <div class="text-xs ink-muted tabular-nums">${day.shortDate}</div>
+                  </div>
+                  <div class="flex items-center gap-2 min-w-0">
+                    ${kawaiiWeatherSvg(day.icon, 32)}
+                    <span class="hidden sm:inline text-xs font-medium ink-sub truncate">${day.desc}</span>
+                  </div>
+                  <div class="text-xs font-bold text-sky-500 ${isDark ? 'text-sky-300' : ''} tabular-nums">💧 ${Math.round(day.rainProb)}%</div>
+                  <div class="hidden md:flex flex-col text-xs ink-sub tabular-nums">
+                    <span>🌅 ${day.sunrise}</span>
+                    <span>🌇 ${day.sunset}</span>
+                  </div>
+                  <div class="flex items-center gap-2 tabular-nums">
+                    <span class="text-xs ink-sub w-7 text-right">${fmtTemp(day.tempMin)}</span>
+                    <div class="relative flex-1 h-2 rounded-full bg-slate-400/20 overflow-hidden">
+                      <div class="absolute inset-y-0 rounded-full range-bar-fill" style="left:${leftPct}%;width:${widthPct}%"></div>
+                    </div>
+                    <span class="text-xs font-bold w-7">${fmtTemp(day.tempMax)}</span>
+                  </div>
+                  <span class="text-xs ink-muted text-center">${open ? '▲' : '▼'}</span>
+                </button>
+                ${open ? `
+                  <div class="px-3 pb-3 pt-1 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs tabular-nums">
+                    <div class="cute-sub p-2.5"><div class="ink-muted">累積降水量</div><div class="mt-0.5 text-sm font-bold">${day.rainSum.toFixed(1)} mm</div></div>
+                    <div class="cute-sub p-2.5"><div class="ink-muted">最大風速 / 陣風</div><div class="mt-0.5 text-sm font-bold">${Math.round(day.windMax)} / ${Math.round(day.gustMax)} km/h</div></div>
+                    <div class="cute-sub p-2.5"><div class="ink-muted">紫外線最高值</div><div class="mt-0.5 text-sm font-bold">UV ${day.uvMax.toFixed(1)}</div></div>
+                    <div class="cute-sub p-2.5"><div class="ink-muted">日照時長（${day.sunrise}–${day.sunset}）</div><div class="mt-0.5 text-sm font-bold">${day.daylightStr}</div></div>
+                  </div>
+                ` : ''}
+              </div>`;
+          }).join('')}
+        </div>
+      </section>
+
+      <!-- 4. Sun Cycle & Air Quality -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <section class="cute-card p-5 sm:p-6 flex flex-col">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <h2 class="text-base sm:text-lg font-extrabold">🌅 日出與日落小軌跡</h2>
+            <span class="text-xs px-2.5 py-1 rounded-full cute-sub ink-sub">${city.abbr || ''} 當地時間</span>
+          </div>
+          <div class="my-1">${buildSunArcSvg(today.sunrise, today.sunset, current.localHM, isDark)}</div>
+          <div class="mt-auto grid grid-cols-2 gap-2.5 tabular-nums">
+            <div class="cute-sub p-3"><div class="text-xs ink-sub">🌅 日出時間</div><div class="mt-1 text-lg font-extrabold">${today.sunrise}</div></div>
+            <div class="cute-sub p-3"><div class="text-xs ink-sub">🌇 日落時間</div><div class="mt-1 text-lg font-extrabold">${today.sunset}</div></div>
+            <div class="cute-sub p-3 col-span-2 flex items-center justify-between">
+              <span class="text-xs ink-sub">☀️ 今日日照總時長</span>
+              <strong class="text-base font-extrabold">${today.daylightStr}</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="cute-card p-5 sm:p-6 flex flex-col">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <h2 class="text-base sm:text-lg font-extrabold">🌿 空氣品質（AQI）</h2>
+            <span class="text-xs font-bold px-3 py-1 rounded-full ${isDark ? 'bg-emerald-400/25 text-emerald-100' : airQuality.cls}">${airQuality.label}</span>
+          </div>
+          <div class="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
+            <div class="shrink-0">
+              <div class="text-4xl font-extrabold leading-none tabular-nums">${Math.round(airQuality.usAqi ?? 0)}</div>
+              <div class="mt-1 text-xs ink-sub">US AQI${airQuality.euAqi !== null ? ` · 歐盟 ${Math.round(airQuality.euAqi)}` : ''}</div>
+            </div>
+            <p class="text-xs leading-relaxed ink-sub">${airQuality.advice}</p>
+          </div>
+          <div class="mb-4">
+            <div class="relative h-2.5 rounded-full aqi-bar">
+              <div class="absolute top-1/2 w-4 h-4 rounded-full bg-white border-2 border-slate-700 -translate-x-1/2 -translate-y-1/2 shadow" style="left:${aqiPct}%"></div>
+            </div>
+            <div class="mt-1.5 flex justify-between text-xs ink-muted tabular-nums">
+              <span>0 優良</span><span>50</span><span>100</span><span>150</span><span>200</span><span>300+</span>
+            </div>
+          </div>
+          <div class="mt-auto grid grid-cols-2 sm:grid-cols-3 gap-2 tabular-nums">
+            <div class="cute-sub p-2.5"><div class="text-xs ink-muted">PM2.5</div><div class="mt-0.5 text-xs font-bold">${fmtPol(airQuality.pm25)}</div></div>
+            <div class="cute-sub p-2.5"><div class="text-xs ink-muted">PM10</div><div class="mt-0.5 text-xs font-bold">${fmtPol(airQuality.pm10)}</div></div>
+            <div class="cute-sub p-2.5"><div class="text-xs ink-muted">O₃ 臭氧</div><div class="mt-0.5 text-xs font-bold">${fmtPol(airQuality.o3)}</div></div>
+            <div class="cute-sub p-2.5"><div class="text-xs ink-muted">NO₂</div><div class="mt-0.5 text-xs font-bold">${fmtPol(airQuality.no2)}</div></div>
+            <div class="cute-sub p-2.5"><div class="text-xs ink-muted">SO₂</div><div class="mt-0.5 text-xs font-bold">${fmtPol(airQuality.so2)}</div></div>
+            <div class="cute-sub p-2.5"><div class="text-xs ink-muted">CO</div><div class="mt-0.5 text-xs font-bold">${fmtPol(airQuality.co)}</div></div>
+          </div>
+        </section>
+      </div>
+    `;
+
+    document.getElementById('favToggleBtn')?.addEventListener('click', () => {
+      if (state.favorites.some(f => f.id === city.id)) {
+        state.favorites = state.favorites.filter(f => f.id !== city.id);
+      } else {
+        state.favorites = [city, ...state.favorites];
+      }
+      saveLocal("sky_favs_v1", state.favorites);
+      renderQuickCities();
+      renderMain();
+    });
+    document.querySelectorAll('.dcat-btn').forEach(btn => {
+      btn.addEventListener('click', () => { state.disasterFilter = btn.dataset.dcat; renderMain(); });
+    });
+    document.querySelectorAll('.day-toggle-btn').forEach(btn => {
+      btn.addEventListener('click', () => { state.expandedDay = state.expandedDay === btn.dataset.day ? null : btn.dataset.day; renderMain(); });
+    });
+  }
+
+  function renderAll() {
+    if (state.weatherPayload) applyTheme(state.weatherPayload.current.theme);
+    renderHeaderBadges();
+    renderQuickCities();
+    renderMain();
+  }
+
+  // ---------------- Search Autocomplete ----------------
+  const CITY_ALIASES = {
+    釜山: 'Busan', 首爾: 'Seoul', 濟州: 'Jeju', 濟州島: 'Jeju', 仁川: 'Incheon',
+    大邱: 'Daegu', 光州: 'Gwangju', 大田: 'Daejeon', 蔚山: 'Ulsan', 慶州: 'Gyeongju', 水原: 'Suwon',
+    東京: 'Tokyo', 大阪: 'Osaka', 京都: 'Kyoto', 橫濱: 'Yokohama', 札幌: 'Sapporo',
+    福岡: 'Fukuoka', 名古屋: 'Nagoya', 神戶: 'Kobe', 廣島: 'Hiroshima', 仙台: 'Sendai',
+    函館: 'Hakodate', 金澤: 'Kanazawa', 熊本: 'Kumamoto', 鹿兒島: 'Kagoshima', 輕井澤: 'Karuizawa',
+    沖繩: 'Naha', 那霸: 'Naha', 北海道: 'Sapporo',
+    臺北: 'Taipei', 台北: 'Taipei', 臺中: 'Taichung', 台中: 'Taichung', 臺南: 'Tainan', 台南: 'Tainan',
+    高雄: 'Kaohsiung', 花蓮: 'Hualien', 新竹: 'Hsinchu', 桃園: 'Taoyuan', 基隆: 'Keelung', 臺東: 'Taitung', 台東: 'Taitung',
+    雪梨: 'Sydney', 墨爾本: 'Melbourne', 布里斯本: 'Brisbane', 伯斯: 'Perth', 奧克蘭: 'Auckland', 威靈頓: 'Wellington',
+    舊金山: 'San Francisco', 三藩市: 'San Francisco', 洛杉磯: 'Los Angeles', 紐約: 'New York',
+    西雅圖: 'Seattle', 芝加哥: 'Chicago', 波士頓: 'Boston', 休士頓: 'Houston', 邁阿密: 'Miami',
+    多倫多: 'Toronto', 溫哥華: 'Vancouver', 蒙特婁: 'Montreal',
+    倫敦: 'London', 愛丁堡: 'Edinburgh', 巴黎: 'Paris', 柏林: 'Berlin', 慕尼黑: 'Munich',
+    蘇黎世: 'Zurich', 阿姆斯特丹: 'Amsterdam', 馬德里: 'Madrid', 巴塞隆納: 'Barcelona',
+    羅馬: 'Rome', 米蘭: 'Milan', 威尼斯: 'Venice', 維也納: 'Vienna', 布拉格: 'Prague',
+    斯德哥爾摩: 'Stockholm', 哥本哈根: 'Copenhagen', 雷克雅維克: 'Reykjavik', 伊斯坦堡: 'Istanbul',
+    杜拜: 'Dubai', 開羅: 'Cairo', 曼谷: 'Bangkok', 清邁: 'Chiang Mai', 新加坡: 'Singapore',
+    吉隆坡: 'Kuala Lumpur', 雅加達: 'Jakarta', 馬尼拉: 'Manila', 胡志明市: 'Ho Chi Minh City', 河內: 'Hanoi',
+    新德里: 'New Delhi', 孟買: 'Mumbai', 墨西哥城: 'Mexico City', 里約熱內盧: 'Rio de Janeiro'
+  };
+  const T2S = { 臺:'台',東:'东',華:'华',國:'国',島:'岛',灣:'湾',爾:'尔',馬:'马',蘭:'兰',亞:'亚',羅:'罗',倫:'伦',紐:'纽',約:'约',溫:'温',漢:'汉',廣:'广',慶:'庆',蘇:'苏',門:'门',岡:'冈',沖:'冲',繩:'绳',橫:'横',濱:'滨',薩:'萨',達:'达',邁:'迈',聖:'圣',維:'维',納:'纳',澤:'泽',濟:'济',愛:'爱',開:'开',熱:'热',內:'内',盧:'卢',頓:'顿',磯:'矶',舊:'旧',長:'长',陽:'阳',寧:'宁',鄭:'郑',廈:'厦',貴:'贵',雲:'云',龍:'龙' };
+
+  function buildVariants(q) {
+    const out = [q];
+    const noShi = q.endsWith('市') && q.length >= 3 ? q.slice(0, -1) : q;
+    const alias = CITY_ALIASES[q] || CITY_ALIASES[noShi];
+    if (alias && !out.includes(alias)) out.push(alias);
+    const simp = [...q].map(ch => T2S[ch] || ch).join('');
+    if (simp !== q && !out.includes(simp)) out.push(simp);
+    return out;
+  }
+
+  const cityInput = document.getElementById('cityInput');
+  const clearBtn = document.getElementById('clearSearchBtn');
+  const dropdown = document.getElementById('searchDropdown');
+  let searchTimer = null;
+
+  function renderDropdown(matches, queryText) {
+    dropdown.classList.remove('hidden');
+    if (!matches.length) {
+      dropdown.innerHTML = `<div class="p-4 text-center text-xs ink-sub">找不到符合「${queryText}」的城市，試試輸入完整中文或英文地名喔～</div>`;
+      return;
+    }
+    dropdown.innerHTML = matches.map((c, idx) => `
+      <button type="button" data-idx="${idx}" class="drop-item w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl hover:bg-pink-400/15 text-left transition">
+        <div class="min-w-0">
+          <div class="text-sm font-bold">${c.name}</div>
+          <div class="text-xs ink-sub truncate">${[c.admin1, c.country].filter(Boolean).join(' · ')} · ${c.lat.toFixed(2)}°, ${c.lon.toFixed(2)}°</div>
+        </div>
+        <span class="text-xs px-2.5 py-0.5 rounded-full cute-sub ink-sub shrink-0 tabular-nums">${c.tz ? localHMForTz(c.tz) : ''}</span>
+      </button>
+    `).join('');
+
+    dropdown.querySelectorAll('.drop-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const chosen = matches[Number(btn.dataset.idx)];
+        if (chosen) {
+          cityInput.value = '';
+          clearBtn.classList.add('hidden');
+          dropdown.classList.add('hidden');
+          loadCity(chosen);
+        }
+      });
+    });
+  }
+
+  const regionNamesTw = typeof Intl !== 'undefined' && Intl.DisplayNames
+    ? new Intl.DisplayNames(['zh-Hant-TW'], { type: 'region' })
+    : null;
+
+  function formatCountryTw(countryCode, fallbackName) {
+    if (countryCode && regionNamesTw) {
+      try {
+        const res = regionNamesTw.of(countryCode.toUpperCase());
+        if (res) return res;
+      } catch {}
+    }
+    return toTraditionalZh(fallbackName || '');
+  }
+
+  const S2T_PHRASES = {
+    悉尼: '雪梨', 迪拜: '杜拜', 伊斯坦布尔: '伊斯坦堡', 旧金山: '舊金山',
+    圣地亚哥: '聖地牙哥', 蒙特利尔: '蒙特婁', 新奥尔良: '紐奧良', 意大利: '義大利',
+    新西兰: '紐西蘭', 澳大利亚: '澳洲', 韩国: '南韓', 首尔: '首爾',
+    釜山广域市: '釜山', 仁川广域市: '仁川', 大邱广域市: '大邱',
+    罗马市: '羅馬', 巴塞罗那: '巴塞隆納', 雷克雅未克: '雷克雅維克',
+    布里斯班: '布里斯本', 珀斯: '伯斯', 阿德莱德: '阿德雷德', 惠灵顿: '威靈頓',
+    卡尔加里: '卡加利', 休斯顿: '休士頓', 佛罗伦萨: '佛羅倫斯', 那不勒斯: '拿坡里',
+    塞维利亚: '塞維亞', 约翰内斯堡: '約翰尼斯堡', 内罗毕: '奈洛比',
+    加泰罗尼亚: '加泰隆尼亞', 伦巴第: '倫巴底', 撒丁岛: '薩丁尼亞島',
+    不列颠哥伦比亚省: '卑詩省', 得克萨斯州: '德克薩斯州', 新南威尔士州: '新南威爾斯州'
+  };
+
+  const S2T_CHARS = {
+    罗:'羅',马:'馬',齐:'齊',奥:'奧',国:'國',东:'東',亚:'亞',兰:'蘭',尔:'爾',伦:'倫',
+    纽:'紐',约:'約',温:'溫',汉:'漢',广:'廣',庆:'慶',苏:'蘇',门:'門',冈:'岡',冲:'沖',
+    绳:'繩',横:'橫',滨:'濱',萨:'薩',达:'達',迈:'邁',费:'費',圣:'聖',维:'維',纳:'納',
+    泽:'澤',济:'濟',爱:'愛',开:'開',热:'熱',内:'內',卢:'盧',娄:'婁',顿:'頓',矶:'磯',
+    旧:'舊',长:'長',阳:'陽',宁:'寧',郑:'鄭',厦:'廈',贵:'貴',云:'雲',龙:'龍',乌:'烏',
+    鲁:'魯',义:'義',诺:'諾',图:'圖',库:'庫',莱:'萊',贝:'貝',万:'萬',边:'邊',玛:'瑪',
+    麦:'麥',辅:'輔',县:'縣',区:'區',乡:'鄉',岭:'嶺',峡:'峽',滩:'灘',岛:'島',湾:'灣',
+    华:'華',镇:'鎮',锡:'錫',盐:'鹽',凤:'鳳',辽:'遼',陕:'陝',琼:'瓊',闽:'閩',粤:'粵',
+    赣:'贛',沪:'滬',铁:'鐵',银:'銀',铜:'銅',宝:'寶',兴:'興',发:'發',丰:'豐',荣:'榮',
+    顺:'順',胜:'勝',远:'遠',连:'連',运:'運',进:'進',观:'觀',桥:'橋',楼:'樓',园:'園',
+    树:'樹',杨:'楊',莲:'蓮',叶:'葉',绿:'綠',红:'紅',蓝:'藍',双:'雙',单:'單',头:'頭',
+    顶:'頂',圆:'圓',乐:'樂',寿:'壽',丽:'麗',静:'靜',辉:'輝',风:'風',雾:'霧',电:'電',
+    后:'後',宽:'寬',浅:'淺',轻:'輕',强:'強',凉:'涼',湿:'濕',满:'滿',实:'實',亲:'親',
+    邻:'鄰',联:'聯',众:'眾',总:'總',统:'統',领:'領',会:'會',议:'議',馆:'館',场:'場',
+    厂:'廠',业:'業',产:'產',经:'經',贸:'貿',务:'務',农:'農',渔:'漁',矿:'礦',气:'氣',
+    网:'網',络:'絡',线:'線',墙:'牆',阶:'階',屿:'嶼',汇:'匯',坝:'壩',沟:'溝',尘:'塵',
+    烟:'煙',灯:'燈',环:'環',钱:'錢',财:'財',价:'價',书:'書',画:'畫',诗:'詩',词:'詞',
+    剧:'劇',视:'視',听:'聽',说:'說',读:'讀',写:'寫',语:'語',节:'節',页:'頁',报:'報',
+    纸:'紙',闻:'聞',讯:'訊',邮:'郵',传:'傳',号:'號',岁:'歲',时:'時',钟:'鐘',点:'點',
+    间:'間',历:'歷',现:'現',来:'來',过:'過',归:'歸',离:'離',结:'結',构:'構',组:'組',
+    织:'織',体:'體',规:'規',条:'條',标:'標',准:'準',确:'確',决:'決',断:'斷',审:'審',
+    验:'驗',测:'測',评:'評',计:'計',数:'數',额:'額',较:'較',对:'對',参:'參',飞:'飛',
+    跃:'躍',弯:'彎',竖:'豎',错:'錯',乱:'亂',洁:'潔',净:'淨',纯:'純',脏:'髒',咸:'鹹',
+    浓:'濃',细:'細',紧:'緊',坚:'堅',稳:'穩',摇:'搖',摆:'擺',荡:'蕩',惊:'驚',惧:'懼',
+    忧:'憂',烦:'煩',恼:'惱',愤:'憤',伤:'傷',欢:'歡',泪:'淚',肤:'膚',齿:'齒',肠:'腸',
+    肾:'腎',脑:'腦',脚:'腳',鸟:'鳥',鸡:'雞',鸭:'鴨',鹅:'鵝',鸽:'鴿',鹤:'鶴',鹰:'鷹',
+    鸥:'鷗',鱼:'魚',虾:'蝦',龟:'龜',鲸:'鯨',鲨:'鯊',鳄:'鱷',虫:'蟲',蚁:'蟻',猫:'貓',
+    狮:'獅',驴:'驢',猪:'豬',灵:'靈',克:'克',斯:'斯',拉:'拉',特:'特',尼:'尼',利:'利',
+    多:'多',哥:'哥',德:'德',加:'加',巴:'巴',卡:'卡',西:'西',南:'南',北:'北',中:'中',
+    韩:'韓',台:'台',港:'港',澳:'澳'
+  };
+
+  function toTraditionalZh(input) {
+    if (!input) return '';
+    let text = String(input);
+    for (const [simp, trad] of Object.entries(S2T_PHRASES)) {
+      if (text.includes(simp)) text = text.split(simp).join(trad);
+    }
+    let out = '';
+    for (const ch of text) out += S2T_CHARS[ch] || ch;
+    return out;
+  }
+
+  async function fetchOpenMeteoGeo(term) {
+    const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(term)}&count=10&language=zh&format=json`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.results || []).map(r => ({
+      id: r.id,
+      name: toTraditionalZh(r.name),
+      country: formatCountryTw(r.country_code, r.country || r.country_code || ''),
+      admin1: toTraditionalZh(r.admin1 || ''),
+      lat: r.latitude,
+      lon: r.longitude,
+      tz: r.timezone || 'UTC',
+      abbr: '',
+      pop: r.population || 0
+    }));
+  }
+
+  async function fetchNominatimGeo(term) {
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(term)}&format=jsonv2&addressdetails=1&accept-language=zh-TW,zh-Hant;q=0.9&limit=6`);
+      if (!res.ok) return [];
+      const items = await res.json();
+      return (items || []).map(it => {
+        const addr = it.address || {};
+        const name = it.name || addr.city || addr.town || addr.municipality || it.display_name.split(',')[0].trim();
+        return {
+          id: 900000000 + it.place_id,
+          name: toTraditionalZh(name),
+          country: formatCountryTw(addr.country_code, addr.country || ''),
+          admin1: toTraditionalZh(addr.state || addr.province || addr.county || ''),
+          lat: Number(it.lat),
+          lon: Number(it.lon),
+          tz: '',
+          abbr: '',
+          pop: Math.round((it.importance || 0.3) * 1500000)
+        };
+      });
+    } catch { return []; }
+  }
+
+  cityInput.addEventListener('input', () => {
+    const q = cityInput.value.trim();
+    clearBtn.classList.toggle('hidden', !q);
+    clearTimeout(searchTimer);
+    if (!q) { dropdown.classList.add('hidden'); return; }
+    const lower = q.toLowerCase();
+    const localMatches = GLOBAL_CITIES.filter(c =>
+      c.name.includes(q) || c.country.includes(q) || (c.admin1 && c.admin1.includes(q)) ||
+      (c.aliases || []).some(a => a.toLowerCase().includes(lower))
+    );
+    if (localMatches.length) renderDropdown(localMatches, q);
+
+    searchTimer = setTimeout(async () => {
+      try {
+        const variants = buildVariants(q);
+        const byCoord = new Map();
+        const merge = list => list.forEach(item => {
+          if (!Number.isFinite(item.lat) || !Number.isFinite(item.lon)) return;
+          const key = `${item.lat.toFixed(1)},${item.lon.toFixed(1)}`;
+          const prev = byCoord.get(key);
+          if (!prev || (item.pop || 0) > (prev.pop || 0)) byCoord.set(key, { ...item, tz: item.tz || prev?.tz || '' });
+        });
+        const omResults = await Promise.allSettled(variants.slice(0, 3).map(v => fetchOpenMeteoGeo(v)));
+        omResults.forEach(r => { if (r.status === 'fulfilled') merge(r.value); });
+        const maxPop = Math.max(0, ...Array.from(byCoord.values()).map(c => c.pop || 0));
+        if (byCoord.size < 3 || maxPop < 150000) merge(await fetchNominatimGeo(q));
+        const merged = Array.from(byCoord.values()).sort((a, b) => (b.pop || 0) - (a.pop || 0)).slice(0, 8);
+        if (cityInput.value.trim() === q && merged.length) renderDropdown(merged, q);
+        else if (cityInput.value.trim() === q && !localMatches.length) renderDropdown([], q);
+      } catch {
+        if (cityInput.value.trim() === q && !localMatches.length) renderDropdown([], q);
+      }
+    }, 240);
+  });
+
+  clearBtn.addEventListener('click', () => {
+    cityInput.value = ''; clearBtn.classList.add('hidden'); dropdown.classList.add('hidden');
+  });
+  document.addEventListener('click', e => {
+    if (!document.getElementById('searchWrapper').contains(e.target)) dropdown.classList.add('hidden');
+  });
+  document.querySelectorAll('.unit-toggle-btn').forEach(btn => {
+    btn.addEventListener('click', () => { state.unit = btn.dataset.unit; saveLocal("sky_unit_v1", state.unit); renderHeaderBadges(); renderMain(); });
+  });
+  function onRadiusChange(val) {
+    state.eqRadius = Number(val);
+    saveLocal("sky_radius_v1", state.eqRadius);
+    const dSel = document.getElementById('radiusSelect');
+    const mSel = document.getElementById('radiusSelectMobile');
+    if (dSel) dSel.value = String(state.eqRadius);
+    if (mSel) mSel.value = String(state.eqRadius);
+    loadCity(state.activeCity);
+  }
+  document.getElementById('radiusSelect')?.addEventListener('change', e => onRadiusChange(e.target.value));
+  document.getElementById('radiusSelectMobile')?.addEventListener('change', e => onRadiusChange(e.target.value));
+
+  // Boot Canvas + Initial City
+  resizeCanvas();
+  requestAnimationFrame(animateWeather);
+  const dSelInit = document.getElementById("radiusSelect");
+  const mSelInit = document.getElementById("radiusSelectMobile");
+  if (dSelInit) dSelInit.value = String(state.eqRadius);
+  if (mSelInit) mSelInit.value = String(state.eqRadius);
+  loadCity(state.favorites[0] || GLOBAL_CITIES[0]);
+})();
+</script>
+</body>
+</html>
