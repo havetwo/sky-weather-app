@@ -191,7 +191,6 @@
 
         <!-- Mobile controls -->
         <div class="flex items-center gap-1.5 lg:hidden">
-          <span id="modeBadgeMobile" class="text-xs px-2.5 py-1 rounded-full cute-pill"></span>
           <label class="inline-flex items-center h-8 px-2 rounded-full cute-pill text-xs">
             <select id="radiusSelectMobile" class="bg-transparent outline-none cursor-pointer font-semibold" aria-label="地震偵測半徑">
               <option value="50">50km</option>
@@ -237,7 +236,6 @@
 
       <!-- Desktop controls -->
       <div class="hidden lg:flex items-center gap-2 shrink-0">
-        <span id="modeBadgeDesktop" class="text-xs px-3 py-1.5 rounded-full cute-pill"></span>
         <label class="inline-flex items-center gap-1.5 h-9 px-3 rounded-full cute-pill text-xs" title="調整地震與天災偵測半徑">
           <span class="ink-sub">半徑</span>
           <select id="radiusSelect" class="bg-transparent outline-none cursor-pointer font-bold">
@@ -1024,9 +1022,6 @@
   }
 
   function renderHeaderBadges() {
-    const text = state.dataMode === 'live' ? '● 即時公開 API' : '● 互動預覽';
-    document.getElementById('modeBadgeMobile').textContent = text;
-    document.getElementById('modeBadgeDesktop').textContent = text;
     document.querySelectorAll('.unit-toggle-btn').forEach(btn => {
       const active = btn.dataset.unit === state.unit;
       btn.className = `unit-toggle-btn px-2.5 lg:px-3 py-1 rounded-full font-bold transition ${active ? 'bg-[#ff8fb1] text-white shadow-sm' : 'ink-sub'}`;
