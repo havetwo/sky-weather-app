@@ -258,7 +258,7 @@
     <div id="geoToast" class="hidden text-xs px-4 py-2 rounded-2xl cute-card font-semibold"></div>
 
     <!-- Quick Cities Bar -->
-    <nav id="quickCitiesBar" class="flex flex-wrap items-center gap-2 text-xs" aria-label="快速切換城市"></nav>
+    <nav id="quickCitiesBar" class="flex flex-col gap-2 text-xs" aria-label="快速切換城市"></nav>
 
     <!-- Multi-City Comparison Panel (Toggleable) -->
     <section id="comparePanel" class="hidden cute-card p-5 sm:p-6" aria-label="多城市並排比較"></section>
@@ -1322,25 +1322,45 @@
 
   function renderQuickCities() {
     const bar = document.getElementById('quickCitiesBar');
-    const favIds = new Set(state.favorites.map(c => c.id));
-    let html = '';
+    const favKeys = new Set(state.favorites.map(c => cityCoordKey(c)));
+    const activeKey = cityCoordKey(state.activeCity);
+
+    // Row 1: Favorites + Multi-City Compare toggle
+    let favRow = `<div class="flex flex-wrap items-center gap-2">`;
     if (state.favorites.length) {
-      html += `<span class="font-bold ink-sub mr-0.5">★ 收藏</span>`;
-      state.favorites.forEach(c => {
-        const active = c.id === state.activeCity.id;
-        html += `<button type="button" data-city-id="${c.id}" class="quick-city-btn cute-pill px-3.5 py-1.5 ${active ? 'is-active' : ''}">${c.name}</button>`;
+      favRow += `<span class="font-bold ink-sub mr-0.5">★ 收藏</span>`;
+      state.favorites.forEach((c, idx) => {
+        const active = cityCoordKey(c) === activeKey;
+        favRow += `<button type="button" data-fav-idx="${idx}" class="fav-city-btn cute-pill px-3.5 py-1.5 ${active ? 'is-active' : ''}">${c.name}</button>`;
       });
     }
-    html += `<span class="font-bold ink-sub ml-1 mr-0.5">✨ 探索城市</span>`;
-    QUICK_IDS.filter(id => !favIds.has(id)).forEach(id => {
-      const c = GLOBAL_CITIES.find(x => x.id === id);
-      if (!c) return;
-      const active = c.id === state.activeCity.id;
-      html += `<button type="button" data-city-id="${c.id}" class="quick-city-btn cute-pill px-3.5 py-1.5 ${active ? 'is-active' : ''}">${c.name}</button>`;
-    });
-    html += `<button id="toggleCompareBarBtn" type="button" class="ml-auto cute-pill px-3.5 py-1.5 font-bold ${state.compareOpen ? 'is-active' : ''}">✈️ 多城市比較 (${state.compareCities.length})</button>`;
+    favRow += `<button id="toggleCompareBarBtn" type="button" class="ml-auto cute-pill px-3.5 py-1.5 font-bold ${state.compareOpen ? 'is-active' : ''}">✈️ 多城市比較 (${state.compareCities.length})</button>`;
+    favRow += `</div>`;
 
-    bar.innerHTML = html;
+    // Row 2: Explore Cities (below Favorites)
+    const exploreList = QUICK_IDS
+      .map(id => GLOBAL_CITIES.find(x => x.id === id))
+      .filter(c => c && !favKeys.has(cityCoordKey(c)));
+
+    let exploreRow = '';
+    if (exploreList.length) {
+      exploreRow = `<div class="flex flex-wrap items-center gap-2">`;
+      exploreRow += `<span class="font-bold ink-sub mr-0.5">✨ 探索城市</span>`;
+      exploreList.forEach(c => {
+        const active = cityCoordKey(c) === activeKey;
+        exploreRow += `<button type="button" data-city-id="${c.id}" class="quick-city-btn cute-pill px-3.5 py-1.5 ${active ? 'is-active' : ''}">${c.name}</button>`;
+      });
+      exploreRow += `</div>`;
+    }
+
+    bar.innerHTML = favRow + exploreRow;
+
+    bar.querySelectorAll('.fav-city-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const c = state.favorites[Number(btn.dataset.favIdx)];
+        if (c) loadCity(c);
+      });
+    });
     bar.querySelectorAll('.quick-city-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const c = GLOBAL_CITIES.find(x => x.id === Number(btn.dataset.cityId));
@@ -1562,7 +1582,7 @@
     if (!p) return;
     const { city, current, daily, hourlyByDate, airQuality, disasters } = p;
     const today = daily[0];
-    const isFav = state.favorites.some(f => f.id === city.id);
+    const isFav = state.favorites.some(f => cityCoordKey(f) === cityCoordKey(city));
     const isDark = document.body.classList.contains('mood-dark');
     const locMeta = [city.admin1, city.country].filter((v, i, a) => v && v !== city.name && a.indexOf(v) === i).join(' · ');
 
@@ -1794,8 +1814,9 @@
     `;
 
     document.getElementById('favToggleBtn')?.addEventListener('click', () => {
-      if (state.favorites.some(f => f.id === city.id)) {
-        state.favorites = state.favorites.filter(f => f.id !== city.id);
+      const cKey = cityCoordKey(city);
+      if (state.favorites.some(f => cityCoordKey(f) === cKey)) {
+        state.favorites = state.favorites.filter(f => cityCoordKey(f) !== cKey);
       } else {
         state.favorites = [city, ...state.favorites];
       }
