@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>天象行者｜可愛全球氣象與天災小幫手</title>
-  <meta name="description" content="輸入全球任意城市中文名，即時查詢未來 7 天天氣、逐時氣象、日出日落、空氣品質 AQI 與四合一天災警報。" />
+  <meta name="description" content="輸入全球任意城市中文名或一鍵定位，即時查詢未來 7 天天氣、24 小時逐時氣象、可愛穿搭與生活指數、多城市比較、日出日落、空氣品質 AQI 與四合一天災警報。" />
   <meta name="theme-color" content="#6ec6ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -207,20 +207,32 @@
         </div>
       </div>
 
-      <!-- Search Box -->
-      <div class="relative flex-1 min-w-0" id="searchWrapper">
-        <div class="flex items-center gap-2.5 h-11 px-4 rounded-full cute-pill focus-within:ring-4 focus-within:ring-pink-300/40 transition">
-          <span class="text-sm shrink-0">🔍</span>
-          <input
-            id="cityInput"
-            type="text"
-            autocomplete="off"
-            placeholder="輸入全世界城市中文名（如：台北、東京、釜山、倫敦、雪梨、札幌）"
-            class="w-full bg-transparent border-0 outline-none text-sm placeholder:opacity-60"
-          />
-          <button id="clearSearchBtn" type="button" class="hidden w-6 h-6 rounded-full bg-pink-400/20 hover:bg-pink-400/35 flex items-center justify-center text-xs font-bold" aria-label="清除">✕</button>
+      <!-- Search Box + One-Click Geolocation -->
+      <div class="flex items-center gap-2 flex-1 min-w-0">
+        <div class="relative flex-1 min-w-0" id="searchWrapper">
+          <div class="flex items-center gap-2.5 h-11 px-4 rounded-full cute-pill focus-within:ring-4 focus-within:ring-pink-300/40 transition">
+            <span class="text-sm shrink-0">🔍</span>
+            <input
+              id="cityInput"
+              type="text"
+              autocomplete="off"
+              placeholder="輸入全世界城市中文名（如：台北、東京、釜山、倫敦、雪梨）"
+              class="w-full bg-transparent border-0 outline-none text-sm placeholder:opacity-60"
+            />
+            <button id="clearSearchBtn" type="button" class="hidden w-6 h-6 rounded-full bg-pink-400/20 hover:bg-pink-400/35 flex items-center justify-center text-xs font-bold" aria-label="清除">✕</button>
+          </div>
+          <div id="searchDropdown" class="hidden absolute left-0 right-0 top-[calc(100%+8px)] z-50 dropdown-panel rounded-3xl p-2 max-h-80 overflow-y-auto"></div>
         </div>
-        <div id="searchDropdown" class="hidden absolute left-0 right-0 top-[calc(100%+8px)] z-50 dropdown-panel rounded-3xl p-2 max-h-80 overflow-y-auto"></div>
+
+        <button
+          id="locateBtn"
+          type="button"
+          class="h-11 px-3.5 rounded-full cute-pill text-xs font-bold inline-flex items-center gap-1.5 shrink-0 hover:bg-pink-400/20"
+          title="定位目前所在城市的天氣與天災"
+        >
+          <span>📍</span>
+          <span id="locateBtnText" class="hidden sm:inline">目前位置</span>
+        </button>
       </div>
 
       <!-- Desktop controls -->
@@ -242,8 +254,14 @@
       </div>
     </header>
 
+    <!-- Geolocation status toast -->
+    <div id="geoToast" class="hidden text-xs px-4 py-2 rounded-2xl cute-card font-semibold"></div>
+
     <!-- Quick Cities Bar -->
     <nav id="quickCitiesBar" class="flex flex-wrap items-center gap-2 text-xs" aria-label="快速切換城市"></nav>
+
+    <!-- Multi-City Comparison Panel (Toggleable) -->
+    <section id="comparePanel" class="hidden cute-card p-5 sm:p-6" aria-label="多城市並排比較"></section>
 
     <!-- Main Dynamic Content -->
     <main id="mainContent" class="space-y-4"></main>
@@ -681,11 +699,15 @@
   // ---------------- State ----------------
   const loadSaved = (k, fb) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch { return fb; } };
   const saveLocal = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  function saveCompareList() { saveLocal("sky_compare_v1", state.compareCities); }
 
   const state = {
     unit: loadSaved("sky_unit_v1", "C"),
     eqRadius: loadSaved("sky_radius_v1", 100),
     favorites: loadSaved("sky_favs_v1", [GLOBAL_CITIES[0], GLOBAL_CITIES[1]]),
+    compareCities: loadSaved("sky_compare_v1", [GLOBAL_CITIES[0], GLOBAL_CITIES[1], GLOBAL_CITIES[2]]),
+    compareOpen: false,
+    compareDataMap: {},
     activeCity: GLOBAL_CITIES[0],
     weatherPayload: null,
     dataMode: 'demo',
@@ -1011,6 +1033,293 @@
     });
   }
 
+  function getShortOutfitBadge(feelsC, rainProb) {
+    let base = '';
+    if (feelsC >= 28) base = '👕 短袖清涼';
+    else if (feelsC >= 22) base = '👚 薄長袖／襯衫';
+    else if (feelsC >= 16) base = '🧥 薄外套／針織';
+    else if (feelsC >= 10) base = '🧥 厚外套／毛衣';
+    else base = '🧣 羽絨衣＋圍巾';
+    return rainProb >= 50 ? `${base}・☔帶傘` : base;
+  }
+
+  function computeOutfitAndLifestyle(current, today, tomorrow, airQuality) {
+    const feels = current.feels;
+    const spread = Math.round((today.tempMax ?? current.temp) - (today.tempMin ?? current.temp));
+    const rain = Math.round(today.rainProb ?? 0);
+    const tomorrowRain = Math.round(tomorrow?.rainProb ?? 0);
+    const uv = today.uvMax ?? current.uv ?? 0;
+    const aqi = airQuality.usAqi ?? 40;
+
+    let outfitEmoji = '👕';
+    let outfitTitle = '舒適輕便穿搭';
+    let outfitDesc = '';
+    if (feels >= 28) {
+      outfitEmoji = '🩳';
+      outfitTitle = '透氣清涼短袖風';
+      outfitDesc = '天氣偏熱，建議穿棉麻短袖、透氣裙褲，多補充水分小心中暑喔！';
+    } else if (feels >= 22) {
+      outfitEmoji = '👚';
+      outfitTitle = '輕盈薄長袖／短袖配薄罩衫';
+      outfitDesc = '氣溫很舒服！室內冷氣房或傍晚微涼，帶件薄針織或襯衫剛剛好。';
+    } else if (feels >= 16) {
+      outfitEmoji = '🧥';
+      outfitTitle = '溫柔秋意薄外套穿搭';
+      outfitDesc = '帶點涼意，建議長袖上衣搭牛仔外套、風衣或針織開衫，好穿脫又好看。';
+    } else if (feels >= 10) {
+      outfitEmoji = '🧣';
+      outfitTitle = '保暖厚外套／毛衣洋蔥式';
+      outfitDesc = '體感偏冷，建議內搭發熱衣或針織毛衣，外加防風大衣或輕羽絨！';
+    } else {
+      outfitEmoji = '🧤';
+      outfitTitle = '全副武裝羽絨保暖穿搭';
+      outfitDesc = '氣溫寒冷，務必穿羽絨外套、毛衣並配戴圍巾、毛帽與手套保暖喔！';
+    }
+    if (spread >= 8) {
+      outfitDesc += `（今日日夜溫差達 ${spread}°，建議洋蔥式穿搭！）`;
+    }
+
+    const umbrella = rain >= 60
+      ? { level: '必帶雨傘', tone: 'text-sky-600', darkTone: 'text-sky-300', tip: `降雨機率 ${rain}%，建議帶折傘並穿防滑鞋` }
+      : rain >= 30
+      ? { level: '備著折傘', tone: 'text-amber-600', darkTone: 'text-amber-300', tip: `降雨機率 ${rain}%，帶把輕便晴雨傘最安心` }
+      : { level: '免帶雨具', tone: 'text-emerald-600', darkTone: 'text-emerald-300', tip: '降雨機率低，輕裝出門沒問題' };
+
+    const sunscreen = uv >= 8
+      ? { level: '強力防曬', tone: 'text-rose-600', darkTone: 'text-rose-300', tip: `UV ${uv.toFixed(1)} 過量，擦 SPF50+ 並戴帽撐傘` }
+      : uv >= 5
+      ? { level: '記得防曬', tone: 'text-amber-600', darkTone: 'text-amber-300', tip: `UV ${uv.toFixed(1)} 中高量，外出建議擦防曬乳` }
+      : { level: '溫和免憂', tone: 'text-emerald-600', darkTone: 'text-emerald-300', tip: `UV ${uv.toFixed(1)} 偏低，日常基礎保養即可` };
+
+    const sport = (rain >= 60 || aqi >= 151 || feels >= 34 || feels <= 2)
+      ? { level: '改室內運動', tone: 'text-rose-600', darkTone: 'text-rose-300', tip: aqi >= 151 ? '空氣品質偏弱，建議室內健身或瑜珈' : '戶外天氣較嚴峻，室內活動更舒適' }
+      : (rain >= 30 || aqi >= 101 || current.wind >= 30)
+      ? { level: '適度戶外', tone: 'text-amber-600', darkTone: 'text-amber-300', tip: '可輕鬆散步慢跑，留意風雨與體感變化' }
+      : { level: '超適合運動', tone: 'text-emerald-600', darkTone: 'text-emerald-300', tip: '氣溫與空氣都讚，快去戶外動一動吧' };
+
+    const laundry = (rain >= 45 || current.hum >= 82)
+      ? { level: '改室內烘乾', tone: 'text-rose-600', darkTone: 'text-rose-300', tip: rain >= 45 ? '容易下雨，衣服晾陽台恐淋濕喔' : '濕度較高不易乾，建議除濕或烘衣' }
+      : (current.cloud >= 75)
+      ? { level: '可通風陰乾', tone: 'text-amber-600', darkTone: 'text-amber-300', tip: '雲層較厚，放通風處晾曬較慢乾' }
+      : { level: '曬衣好天氣', tone: 'text-emerald-600', darkTone: 'text-emerald-300', tip: '陽光暖暖通風佳，被子衣服快拿出來曬' };
+
+    const carWash = (rain >= 40)
+      ? { level: '不宜洗車', tone: 'text-rose-600', darkTone: 'text-rose-300', tip: '今天下雨機率高，洗完馬上又髒啦' }
+      : (tomorrowRain >= 45)
+      ? { level: '建議再等等', tone: 'text-amber-600', darkTone: 'text-amber-300', tip: `明天降雨機率 ${tomorrowRain}%，改天再洗更划算` }
+      : { level: '適合洗車', tone: 'text-emerald-600', darkTone: 'text-emerald-300', tip: '今明兩天都好天氣，愛車可以亮晶晶 ✨' };
+
+    return {
+      outfitEmoji, outfitTitle, outfitDesc,
+      indices: [
+        { icon: '☔', name: '帶傘指數', ...umbrella },
+        { icon: '🧴', name: '防曬指數', ...sunscreen },
+        { icon: '🏃', name: '戶外運動', ...sport },
+        { icon: '👕', name: '曬衣指數', ...laundry },
+        { icon: '🚗', name: '洗車指數', ...carWash },
+      ]
+    };
+  }
+
+  function buildOutfitLifestyleHtml(current, today, tomorrow, airQuality, isDark) {
+    const guide = computeOutfitAndLifestyle(current, today, tomorrow, airQuality);
+    return `
+      <section class="cute-card p-5 sm:p-6" aria-label="今日可愛穿搭與生活指數">
+        <div class="flex items-start gap-3.5 pb-4 divider-b">
+          <div class="w-12 h-12 rounded-2xl bg-pink-300/35 flex items-center justify-center shrink-0 text-2xl">
+            ${guide.outfitEmoji}
+          </div>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="text-base sm:text-lg font-extrabold">👗 今日穿搭推薦：${guide.outfitTitle}</h2>
+              <span class="text-xs px-2.5 py-0.5 rounded-full cute-sub ink-sub tabular-nums">體感 ${fmtTemp(current.feels, 0)}</span>
+            </div>
+            <p class="mt-1 text-xs sm:text-sm leading-relaxed ink-sub">${guide.outfitDesc}</p>
+          </div>
+        </div>
+
+        <div class="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          ${guide.indices.map(item => `
+            <div class="cute-sub p-3 flex flex-col justify-between">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs ink-sub font-semibold">${item.icon} ${item.name}</span>
+              </div>
+              <div class="mt-1.5 text-sm font-extrabold ${isDark ? item.darkTone : item.tone}">${item.level}</div>
+              <p class="mt-1 text-xs leading-snug ink-muted">${item.tip}</p>
+            </div>
+          `).join('')}
+        </div>
+      </section>`;
+  }
+
+  async function fetchLiteCityWeather(city) {
+    const key = `${city.lat.toFixed(2)},${city.lon.toFixed(2)}`;
+    const cached = state.compareDataMap[key];
+    if (cached && Date.now() - cached.at < 300000) return cached.data;
+
+    const demoFallback = () => {
+      const p = buildDemoPayload(city);
+      return {
+        temp: p.current.temp, feels: p.current.feels, desc: p.current.desc, icon: p.current.icon,
+        hi: p.daily[0].tempMax, lo: p.daily[0].tempMin, rainProb: p.daily[0].rainProb,
+        aqi: p.airQuality.usAqi, aqiLabel: p.airQuality.label, tz: city.tz
+      };
+    };
+
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      const wxUrl = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&timezone=auto&forecast_days=1&current=temperature_2m,apparent_temperature,is_day,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max`;
+      const aqiUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${city.lat}&longitude=${city.lon}&timezone=auto&current=us_aqi`;
+      const [wxRes, aqiRes] = await Promise.all([
+        fetch(wxUrl, { signal: ctrl.signal }),
+        fetch(aqiUrl, { signal: ctrl.signal }).catch(() => null)
+      ]);
+      clearTimeout(timer);
+      if (!wxRes.ok) throw new Error('fail');
+      const wx = await wxRes.json();
+      const aqiD = aqiRes && aqiRes.ok ? await aqiRes.json() : null;
+      const meta = interpretCode(wx.current.weather_code, wx.current.is_day === 1);
+      const usAqi = aqiD?.current?.us_aqi ?? 35;
+      const aqiInfo = classifyAqi(usAqi);
+      const data = {
+        temp: wx.current.temperature_2m,
+        feels: wx.current.apparent_temperature,
+        desc: meta.desc,
+        icon: meta.icon,
+        hi: wx.daily.temperature_2m_max[0],
+        lo: wx.daily.temperature_2m_min[0],
+        rainProb: wx.daily.precipitation_probability_max[0] ?? 0,
+        aqi: usAqi,
+        aqiLabel: aqiInfo.label,
+        tz: wx.timezone || city.tz
+      };
+      state.compareDataMap[key] = { at: Date.now(), data };
+      return data;
+    } catch {
+      const data = demoFallback();
+      state.compareDataMap[key] = { at: Date.now(), data };
+      return data;
+    }
+  }
+
+  function cityCoordKey(c) { return `${Number(c.lat).toFixed(2)},${Number(c.lon).toFixed(2)}`; }
+
+  function renderComparePanel() {
+    const panel = document.getElementById('comparePanel');
+    if (!panel) return;
+    if (!state.compareOpen) {
+      panel.classList.add('hidden');
+      return;
+    }
+    panel.classList.remove('hidden');
+
+    const activeKey = cityCoordKey(state.activeCity);
+    const alreadyIn = state.compareCities.some(c => cityCoordKey(c) === activeKey);
+    const canAddActive = !alreadyIn && state.compareCities.length < 4;
+
+    const cardsHtml = state.compareCities.map((c, idx) => {
+      const key = cityCoordKey(c);
+      const snap = state.compareDataMap[key]?.data;
+      const isCurrent = key === activeKey;
+      return `
+        <div class="cute-sub p-3.5 flex flex-col justify-between relative transition hover:-translate-y-0.5 ${isCurrent ? 'ring-2 ring-pink-400/70' : ''}">
+          <div class="flex items-start justify-between gap-2">
+            <button type="button" data-cmp-select="${idx}" class="cmp-select-btn text-left min-w-0 flex-1">
+              <div class="text-sm font-extrabold truncate">${c.name}</div>
+              <div class="text-xs ink-muted truncate">${c.country || ''} · ${snap?.tz ? localHMForTz(snap.tz) : (c.tz ? localHMForTz(c.tz) : '')}</div>
+            </button>
+            <button type="button" data-cmp-del="${idx}" class="cmp-del-btn w-6 h-6 rounded-full hover:bg-rose-400/25 text-xs ink-muted flex items-center justify-center shrink-0" title="移出比較">✕</button>
+          </div>
+          ${snap ? `
+            <button type="button" data-cmp-select="${idx}" class="cmp-select-btn text-left mt-2.5">
+              <div class="flex items-center justify-between gap-2">
+                ${kawaiiWeatherSvg(snap.icon, 44)}
+                <div class="text-right tabular-nums">
+                  <div class="text-2xl font-extrabold leading-none">${fmtTemp(snap.temp)}</div>
+                  <div class="text-xs ink-sub mt-1">${snap.desc}</div>
+                </div>
+              </div>
+              <div class="mt-2.5 pt-2 divider-t flex items-center justify-between text-xs ink-sub tabular-nums">
+                <span>高 ${fmtTemp(snap.hi)} / 低 ${fmtTemp(snap.lo)}</span>
+                <span>💧 ${Math.round(snap.rainProb)}%</span>
+              </div>
+              <div class="mt-1.5 flex items-center justify-between gap-1 text-xs">
+                <span class="ink-muted truncate">${getShortOutfitBadge(snap.feels, snap.rainProb)}</span>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-400/20 font-semibold shrink-0 tabular-nums">AQI ${Math.round(snap.aqi)}</span>
+              </div>
+            </button>
+          ` : `<div class="py-6 text-center text-xs ink-muted">載入即時氣象中…</div>`}
+        </div>`;
+    }).join('');
+
+    panel.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+        <div>
+          <h2 class="text-base sm:text-lg font-extrabold">✈️ 多城市旅遊氣象並排比較（最多 4 個）</h2>
+          <p class="text-xs ink-sub mt-0.5">點擊卡片可直接切換主畫面；搜尋任何全球城市後可按「＋ 加入比較」</p>
+        </div>
+        <div class="flex items-center gap-2">
+          ${canAddActive ? `<button id="addActiveToCompareBtn" type="button" class="cute-pill px-3 py-1.5 text-xs font-bold">＋ 加入「${state.activeCity.name}」</button>` : ''}
+          <button id="closeCompareBtn" type="button" class="cute-pill px-3 py-1.5 text-xs font-semibold ink-sub">收合 ✕</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        ${cardsHtml || `<p class="text-xs ink-sub col-span-full">尚未加入比較城市，點上方按鈕加入目前城市吧！</p>`}
+      </div>`;
+
+    document.getElementById('closeCompareBtn')?.addEventListener('click', () => {
+      state.compareOpen = false;
+      renderQuickCities();
+      renderComparePanel();
+    });
+    document.getElementById('addActiveToCompareBtn')?.addEventListener('click', () => {
+      addCityToCompare(state.activeCity);
+    });
+    panel.querySelectorAll('.cmp-del-btn').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        state.compareCities.splice(Number(btn.dataset.cmpDel), 1);
+        if (typeof saveCompareList === 'function') saveCompareList();
+        renderQuickCities();
+        renderComparePanel();
+        renderMain();
+      });
+    });
+    panel.querySelectorAll('.cmp-select-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const chosen = state.compareCities[Number(btn.dataset.cmpSelect)];
+        if (chosen) loadCity(chosen);
+      });
+    });
+  }
+
+  async function refreshCompareCities() {
+    renderComparePanel();
+    await Promise.all(state.compareCities.map(c => fetchLiteCityWeather(c)));
+    if (state.compareOpen) renderComparePanel();
+  }
+
+  function addCityToCompare(city) {
+    const key = cityCoordKey(city);
+    if (state.compareCities.some(c => cityCoordKey(c) === key)) {
+      state.compareOpen = true;
+      refreshCompareCities();
+      renderQuickCities();
+      return;
+    }
+    if (state.compareCities.length >= 4) {
+      state.compareCities = [...state.compareCities.slice(1), city];
+    } else {
+      state.compareCities = [...state.compareCities, city];
+    }
+    state.compareOpen = true;
+    if (typeof saveCompareList === 'function') saveCompareList();
+    renderQuickCities();
+    renderMain();
+    refreshCompareCities();
+  }
+
   function renderQuickCities() {
     const bar = document.getElementById('quickCitiesBar');
     const favIds = new Set(state.favorites.map(c => c.id));
@@ -1029,12 +1338,20 @@
       const active = c.id === state.activeCity.id;
       html += `<button type="button" data-city-id="${c.id}" class="quick-city-btn cute-pill px-3.5 py-1.5 ${active ? 'is-active' : ''}">${c.name}</button>`;
     });
+    html += `<button id="toggleCompareBarBtn" type="button" class="ml-auto cute-pill px-3.5 py-1.5 font-bold ${state.compareOpen ? 'is-active' : ''}">✈️ 多城市比較 (${state.compareCities.length})</button>`;
+
     bar.innerHTML = html;
     bar.querySelectorAll('.quick-city-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const c = GLOBAL_CITIES.find(x => x.id === Number(btn.dataset.cityId));
         if (c) loadCity(c);
       });
+    });
+    document.getElementById('toggleCompareBarBtn')?.addEventListener('click', () => {
+      state.compareOpen = !state.compareOpen;
+      renderQuickCities();
+      if (state.compareOpen) refreshCompareCities();
+      else renderComparePanel();
     });
   }
 
@@ -1272,10 +1589,13 @@
       <section class="cute-card p-5 sm:p-7">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div>
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-2 flex-wrap">
               <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight">${city.name}</h1>
               <button id="favToggleBtn" type="button" class="w-9 h-9 rounded-full cute-pill flex items-center justify-center text-base ${isFav ? 'bg-amber-300/35 text-amber-500' : 'ink-sub'}" title="${isFav ? '取消收藏' : '加入收藏'}">
                 ${isFav ? '★' : '☆'}
+              </button>
+              <button id="compareHeroBtn" type="button" class="h-9 px-3 rounded-full cute-pill text-xs font-bold inline-flex items-center gap-1 ${state.compareCities.some(c => cityCoordKey(c) === cityCoordKey(city)) ? 'is-active' : 'ink-sub'}" title="加入多城市並排比較">
+                ${state.compareCities.some(c => cityCoordKey(c) === cityCoordKey(city)) ? '✈️ 已在比較中' : '＋ 加入比較'}
               </button>
             </div>
             <p class="mt-1 text-xs sm:text-sm ink-sub flex flex-wrap gap-x-3 gap-y-1">
@@ -1354,6 +1674,9 @@
           </div>
         ` : ''}
       </section>
+
+      <!-- 2.5 Cute Outfit & Lifestyle Indices -->
+      ${buildOutfitLifestyleHtml(current, today, daily[1], airQuality, isDark)}
 
       <!-- 3. 7-Day Forecast & Interactive SVG Chart -->
       <section class="cute-card p-5 sm:p-6">
@@ -1479,6 +1802,9 @@
       saveLocal("sky_favs_v1", state.favorites);
       renderQuickCities();
       renderMain();
+    });
+    document.getElementById('compareHeroBtn')?.addEventListener('click', () => {
+      addCityToCompare(city);
     });
     document.querySelectorAll('.dcat-btn').forEach(btn => {
       btn.addEventListener('click', () => { state.disasterFilter = btn.dataset.dcat; renderMain(); });
@@ -1736,7 +2062,7 @@
     if (!document.getElementById('searchWrapper').contains(e.target)) dropdown.classList.add('hidden');
   });
   document.querySelectorAll('.unit-toggle-btn').forEach(btn => {
-    btn.addEventListener('click', () => { state.unit = btn.dataset.unit; saveLocal("sky_unit_v1", state.unit); renderHeaderBadges(); renderMain(); });
+    btn.addEventListener('click', () => { state.unit = btn.dataset.unit; saveLocal("sky_unit_v1", state.unit); renderHeaderBadges(); renderComparePanel(); renderMain(); });
   });
   function onRadiusChange(val) {
     state.eqRadius = Number(val);
@@ -1749,6 +2075,73 @@
   }
   document.getElementById('radiusSelect')?.addEventListener('change', e => onRadiusChange(e.target.value));
   document.getElementById('radiusSelectMobile')?.addEventListener('change', e => onRadiusChange(e.target.value));
+
+  // ---------------- One-Click Geolocation ----------------
+  let geoToastTimer = null;
+  function showGeoToast(msg, autoHideMs = 4000) {
+    const el = document.getElementById('geoToast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(geoToastTimer);
+    if (autoHideMs > 0) {
+      geoToastTimer = setTimeout(() => el.classList.add('hidden'), autoHideMs);
+    }
+  }
+
+  document.getElementById('locateBtn')?.addEventListener('click', () => {
+    if (!navigator.geolocation) {
+      showGeoToast('你的瀏覽器不支援定位功能，請直接輸入城市中文名稱搜尋喔！');
+      return;
+    }
+    const labelEl = document.getElementById('locateBtnText');
+    if (labelEl) labelEl.textContent = '定位中…';
+    showGeoToast('📍 正在取得你的目前位置，請在瀏覽器提示中點選「允許」…', 0);
+
+    navigator.geolocation.getCurrentPosition(
+      async pos => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        let name = '目前位置';
+        let country = '';
+        let admin1 = '';
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=jsonv2&accept-language=zh-TW,zh-Hant;q=0.9`);
+          if (res.ok) {
+            const data = await res.json();
+            const addr = data.address || {};
+            const rawCity = addr.city || addr.town || addr.district || addr.suburb || addr.county || addr.state || '';
+            if (rawCity) name = toTraditionalZh(rawCity);
+            country = formatCountryTw(addr.country_code, addr.country || '');
+            admin1 = toTraditionalZh(addr.state || addr.county || '');
+          }
+        } catch { /* fallback to 目前位置 */ }
+
+        if (labelEl) labelEl.textContent = '目前位置';
+        showGeoToast(`✨ 已定位到「${name}」（${lat.toFixed(2)}°, ${lon.toFixed(2)}°）！`, 3500);
+        loadCity({
+          id: Date.now(),
+          name,
+          country,
+          admin1,
+          lat,
+          lon,
+          tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+          abbr: ''
+        });
+      },
+      err => {
+        if (labelEl) labelEl.textContent = '目前位置';
+        const reason = err.code === 1
+          ? '你尚未開啟定位權限（請於瀏覽器網址列允許位置存取後再試）'
+          : err.code === 3
+          ? '定位逾時，請確認網路或 GPS 後再試一次'
+          : '暫時無法取得目前位置，請稍後再試或直接搜尋城市名稱';
+        showGeoToast(`⚠️ ${reason}`, 5000);
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 180000 }
+    );
+  });
 
   // Boot Canvas + Initial City
   resizeCanvas();
