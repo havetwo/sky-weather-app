@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>天象行者｜可愛全球氣象與天災小幫手</title>
-  <meta name="description" content="輸入全球任意城市中文名或一鍵定位，即時查詢未來 7 天天氣、24 小時逐時氣象、可愛穿搭與生活指數、多城市比較、日出日落、空氣品質 AQI 與四合一天災警報。" />
+  <meta name="description" content="輸入全球任意城市中文名或自動 GPS 定位，即時查詢未來 7 天天氣、24 小時逐時氣象、可愛穿搭與生活指數、多城市比較、日出日落、空氣品質 AQI 與四合一天災警報。" />
   <meta name="theme-color" content="#6ec6ff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -2097,7 +2097,7 @@
   document.getElementById('radiusSelect')?.addEventListener('change', e => onRadiusChange(e.target.value));
   document.getElementById('radiusSelectMobile')?.addEventListener('change', e => onRadiusChange(e.target.value));
 
-  // ---------------- One-Click Geolocation ----------------
+  // ---------------- One-Click & Auto-On-Open High-Accuracy Geolocation ----------------
   let geoToastTimer = null;
   function showGeoToast(msg, autoHideMs = 4000) {
     const el = document.getElementById('geoToast');
@@ -2110,14 +2110,24 @@
     }
   }
 
-  document.getElementById('locateBtn')?.addEventListener('click', () => {
+  function cleanOsmName(raw) {
+    if (!raw) return '';
+    // Strip OSM bilingual/variant artifacts like "臺灣省 or 台灣省"
+    const firstPart = String(raw).split(/\s+or\s+|\s*\/\s*/i)[0].trim();
+    return toTraditionalZh(firstPart);
+  }
+
+  function requestUserLocation(options = { silent: false }) {
+    const silent = Boolean(options.silent);
     if (!navigator.geolocation) {
-      showGeoToast('你的瀏覽器不支援定位功能，請直接輸入城市中文名稱搜尋喔！');
+      if (!silent) showGeoToast('你的瀏覽器不支援定位功能，請直接輸入城市中文名稱搜尋喔！');
       return;
     }
     const labelEl = document.getElementById('locateBtnText');
     if (labelEl) labelEl.textContent = '定位中…';
-    showGeoToast('📍 正在取得你的目前位置，請在瀏覽器提示中點選「允許」…', 0);
+    if (!silent) {
+      showGeoToast('📍 正在啟用高精準 GPS 定位，請在提示中點選「允許」…', 0);
+    }
 
     navigator.geolocation.getCurrentPosition(
       async pos => {
@@ -2127,19 +2137,33 @@
         let country = '';
         let admin1 = '';
         try {
-          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=jsonv2&accept-language=zh-TW,zh-Hant;q=0.9`);
+          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&zoom=16&format=jsonv2&addressdetails=1&accept-language=zh-TW,zh-Hant;q=0.9`);
           if (res.ok) {
             const data = await res.json();
             const addr = data.address || {};
-            const rawCity = addr.city || addr.town || addr.district || addr.suburb || addr.county || addr.state || '';
-            if (rawCity) name = toTraditionalZh(rawCity);
+            // Prioritize township / district / suburb (e.g. 中壢區) over municipality (桃園市)
+            const district = cleanOsmName(
+              addr.suburb || addr.city_district || addr.town || addr.district || addr.village || addr.neighbourhood || ''
+            );
+            const parentCity = cleanOsmName(addr.city || addr.county || '');
+            const stateName = cleanOsmName(addr.state || addr.province || '');
+
+            if (district) {
+              name = district;
+              admin1 = parentCity && parentCity !== district ? parentCity : (stateName && !stateName.includes('省') ? stateName : '');
+            } else if (parentCity) {
+              name = parentCity;
+              admin1 = stateName && stateName !== parentCity && !stateName.includes('省') ? stateName : '';
+            } else if (stateName) {
+              name = stateName;
+            }
             country = formatCountryTw(addr.country_code, addr.country || '');
-            admin1 = toTraditionalZh(addr.state || addr.county || '');
           }
         } catch { /* fallback to 目前位置 */ }
 
         if (labelEl) labelEl.textContent = '目前位置';
-        showGeoToast(`✨ 已定位到「${name}」（${lat.toFixed(2)}°, ${lon.toFixed(2)}°）！`, 3500);
+        const acc = pos.coords.accuracy ? `・誤差約 ${Math.round(pos.coords.accuracy)} 公尺` : '';
+        showGeoToast(`✨ 已定位到「${name}」${admin1 ? `（${admin1}）` : ''}${acc}`, 3500);
         loadCity({
           id: Date.now(),
           name,
@@ -2153,18 +2177,23 @@
       },
       err => {
         if (labelEl) labelEl.textContent = '目前位置';
+        if (silent) return;
         const reason = err.code === 1
           ? '你尚未開啟定位權限（請於瀏覽器網址列允許位置存取後再試）'
           : err.code === 3
-          ? '定位逾時，請確認網路或 GPS 後再試一次'
+          ? 'GPS 定位逾時，請確認手機已開啟定位服務後再試一次'
           : '暫時無法取得目前位置，請稍後再試或直接搜尋城市名稱';
         showGeoToast(`⚠️ ${reason}`, 5000);
       },
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 180000 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
     );
+  }
+
+  document.getElementById('locateBtn')?.addEventListener('click', () => {
+    requestUserLocation({ silent: false });
   });
 
-  // Boot Canvas + Initial City
+  // Boot Canvas + Initial City + Auto-Locate on Open
   resizeCanvas();
   requestAnimationFrame(animateWeather);
   const dSelInit = document.getElementById("radiusSelect");
@@ -2172,6 +2201,7 @@
   if (dSelInit) dSelInit.value = String(state.eqRadius);
   if (mSelInit) mSelInit.value = String(state.eqRadius);
   loadCity(state.favorites[0] || GLOBAL_CITIES[0]);
+  requestUserLocation({ silent: true });
 })();
 </script>
 </body>
